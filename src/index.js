@@ -50,7 +50,7 @@ document.getElementById("setup").addEventListener("submit",async(e)=>{
 });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/health") {
@@ -117,12 +117,13 @@ export default {
       return json({ ok: false, error: "Invalid JSON" }, 400);
     }
 
-    try {
-      await handleTelegramUpdate(update, env);
-      return json({ ok: true });
-    } catch (error) {
-      console.error("Telegram update failed", error?.message || error);
-      return json({ ok: false, error: "Update processing failed" }, 500);
-    }
+    // Acknowledge Telegram immediately, then process the update in the background.
+    // This prevents slow AI generation from making Telegram retry the webhook.
+    ctx.waitUntil(
+      handleTelegramUpdate(update, env).catch((error) => {
+        console.error("Telegram update failed", error?.message || error);
+      })
+    );
+    return json({ ok: true, queued: true });
   }
 };
