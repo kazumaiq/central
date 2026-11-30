@@ -48,6 +48,10 @@ import {
   handleDesignCallback
 } from "./services/design.js";
 import { handleAnalyticsCallback } from "./services/analytics.js";
+import {
+  handleGrowthCallback,
+  handleGrowthCustomFlow
+} from "./services/growth.js";
 import { aiReplyKeyboard, inlineKeyboard, navRow } from "./ui/keyboards.js";
 import {
   buildHelpScreen,
@@ -71,6 +75,10 @@ registerCallbackPrefix("pw:", handlePersonalCallback);
 registerCallbackPrefix("cs:", handleContentCallback);
 registerCallbackPrefix("ds:", handleDesignCallback);
 registerCallbackPrefix("an:", handleAnalyticsCallback);
+registerCallbackPrefix("gr:", handleGrowthCallback);
+registerFlowHandler("growth_custom", (ctx) =>
+  handleGrowthCustomFlow({ ...ctx, sendMessageFn: sendMessage })
+);
 registerFlowHandler("owner_ai_context", (ctx) =>
   handleOwnerContextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
