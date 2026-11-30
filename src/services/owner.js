@@ -1,3 +1,5 @@
+import { isNoderaDbBound, NoderaPlatformRepository } from "../core/nodera-db.js";
+import { approveManualPaymentByOwner, listPendingPayments } from "../core/subscriptions.js";
 import {
   getEffectiveSystemInstruction,
   listAvailableGeminiModels,
@@ -582,6 +584,112 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
   }
 
   // Full Live Diagnostics
+  if (data === "own:nodera" || data.startsWith("own:nodera:")) {
+    if (!isNoderaDbBound(env)) {
+      await answerCallbackQuery(env, queryId);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        renderScreen({
+          title: "NODERA · Подписки и клиенты",
+          subtitle: "Платёжный контур владельца (@kazumaiq)",
+          sections: [
+            renderCard([
+              "⚪ <b>База NODERA_DB ещё не привязана.</b>",
+              "1. Создай D1 <code>nodera_platform</code> в Cloudflare Dashboard.",
+              "2. Примени миграции из <code>migrations_nodera/</code>.",
+              "3. Привяжи binding <code>NODERA_DB</code> к Worker <code>central</code>."
+            ])
+          ]
+        }),
+        { replyMarkup: inlineKeyboard([navRow("own:home")]) }
+      );
+      return;
+    }
+
+    const platform = new NoderaPlatformRepository(env.NODERA_DB, env);
+    let banner = "";
+
+    if (data.startsWith("own:nodera:ok:")) {
+      const paymentId = data.slice("own:nodera:ok:".length);
+      try {
+        const res = await approveManualPaymentByOwner(platform, {
+          actorTelegramId: userId,
+          paymentId,
+          env
+        });
+        banner = `✅ PRO (90 дн.) активирован для воркспейса ${res.payment.workspace_id}`;
+        await answerCallbackQuery(env, queryId, "✅ Подписка PRO выдана");
+      } catch (err) {
+        banner = `⚠️ Ошибка выдачи: ${err?.message || "неизвестная ошибка"}`;
+        await answerCallbackQuery(env, queryId, "⚠️ Не удалось выдать", true);
+      }
+    } else if (data.startsWith("own:nodera:rej:")) {
+      const paymentId = data.slice("own:nodera:rej:".length);
+      await env.NODERA_DB.prepare("UPDATE payments SET status = 'rejected' WHERE id = ? AND status = 'pending'")
+        .bind(paymentId)
+        .run();
+      await platform.writeAuditLog({
+        actorUserId: String(userId),
+        actorRole: "platform_super_admin",
+        action: "billing.manual_payment_rejected",
+        targetType: "payment",
+        targetId: paymentId
+      });
+      banner = `❌ Заявка ${paymentId} отклонена`;
+      await answerCallbackQuery(env, queryId, "Заявка отклонена");
+    } else {
+      await answerCallbackQuery(env, queryId);
+    }
+
+    const [stats, pending] = await Promise.all([
+      platform.getPlatformStats(),
+      listPendingPayments(env.NODERA_DB, 5)
+    ]);
+
+    const rows = [];
+    for (const p of pending) {
+      rows.push([
+        btn(`✅ PRO: ${p.username ? "@" + p.username : p.telegram_id}`.slice(0, 28), `own:nodera:ok:${p.id}`, { style: "success" }),
+        btn("❌ Отклонить", `own:nodera:rej:${p.id}`, { style: "danger" })
+      ]);
+    }
+    rows.push([btn("🔄 Обновить", "own:nodera", { style: "primary" })]);
+    rows.push(navRow("own:home"));
+
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "NODERA · Подписки и клиенты",
+        subtitle: "Тариф: 999 ₽ / 90 дн. · Оплата через @kazumaiq",
+        sections: [
+          ...(banner ? [`<b>${esc(banner)}</b>`] : []),
+          renderCard([
+            renderKeyValues([
+              ["Пользователи / Воркспейсы", `${stats.totalUsers} / ${stats.totalWorkspaces}`],
+              ["Активные PRO", String(stats.activeSubscriptions)],
+              ["На 3-дневном пилоте", String(stats.trialAccounts)],
+              ["Истёкшие", String(stats.expiredSubscriptions)],
+              ["Ожидают подтверждения", String(stats.pendingPayments)],
+              ["Выручка (подтверждённая)", `${stats.revenueRub} ₽`]
+            ])
+          ]),
+          pending.length > 0
+            ? `<b>Заявки на оплату (${pending.length}):</b>\n` +
+              pending
+                .map((p) => `▫️ <code>${esc(p.id)}</code> · ${esc(p.workspace_name)} (${p.username ? "@" + esc(p.username) : esc(p.telegram_id)}) — ${Math.round(p.amount_minor / 100)} ₽`)
+                .join("\n")
+            : "<i>Ожидающих заявок на оплату сейчас нет.</i>"
+        ]
+      }),
+      { replyMarkup: inlineKeyboard(rows) }
+    );
+    return;
+  }
+
   if (data === "own:usage") {
     const sys = getSystemState();
     const users = Array.from(sys.users.values());

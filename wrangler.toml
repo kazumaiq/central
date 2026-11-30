@@ -10,6 +10,7 @@ GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 APP_ENV = "production"
 ADMIN_TELEGRAM_IDS = "881379104"
 OWNER_TELEGRAM_ID = "881379104"
+NODERA_MULTI_TENANT_ENABLED = "false"
 
 # Isolated Owner Personal Database (Cloudflare D1 — cxrner_personal).
 # Wrangler v4 inherits the existing PERSONAL_DB binding & database_id attached to Worker "central"
@@ -24,3 +25,10 @@ migrations_dir = "migrations"
 # 09:00 UTC (12:00 MSK) and 15:00 UTC (18:00 MSK) — sends draft proposals ONLY to Owner for approval.
 [triggers]
 crons = ["0 9 * * *", "0 15 * * *"]
+
+# Dedicated NODERA Platform D1 (Multi-Tenant SaaS).
+# Uncomment after creating `nodera_platform` in Cloudflare Dashboard -> D1 (migrations_dir = "migrations_nodera"):
+# [[d1_databases]]
+# binding = "NODERA_DB"
+# database_name = "nodera_platform"
+# migrations_dir = "migrations_nodera"

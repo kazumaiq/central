@@ -306,7 +306,7 @@ export function ownerPanelKeyboard() {
     [btn("🖥 Обзор системы", "own:sys", { style: "primary" }), btn("🤖 Управление AI", "own:ai", { style: "primary" })],
     [btn("🗄 Базы данных", "own:db"), btn("⚙️ Управление ботом", "own:bot")],
     [btn("📡 Каналы публикации", "own:ch", { style: "success" }), btn("⚠️ Логи и ошибки", "own:ai:errors", { style: "danger" })],
-    [btn("📊 Статистика использования", "own:usage")],
+    [btn("💎 NODERA · Подписки", "own:nodera", { style: "success" }), btn("📊 Статистика использования", "own:usage")],
     navRow("nav:back")
   ]);
 }
