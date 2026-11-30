@@ -8,7 +8,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail",
-    "check": "node --check src/index.js && node --check src/telegram.js && node --check src/ai/gemini.js && node --check src/db/supabase.js"
+    "set-webhook": "node scripts/set-webhook.mjs",
+    "check": "node --check src/index.js && node --check src/telegram.js && node --check src/ai/gemini.js && node --check src/db/supabase.js && node --check scripts/set-webhook.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
