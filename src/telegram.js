@@ -327,7 +327,22 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     return;
   }
 
+  if (cmd === "/id") {
+    const uname = message.from?.username ? `@${message.from.username}` : "без username";
+    await sendMessage(
+      env,
+      chatId,
+      `🆔 Ваш Telegram ID: <code>${esc(String(userId))}</code> (${esc(uname)})`,
+      { parseMode: "HTML" }
+    );
+    return;
+  }
+
   if (cmd === "/cxrner") {
+    if (!isOwner(userId, env)) {
+      await sendMessage(env, chatId, "⛔ Этот раздел доступен только владельцу.");
+      return;
+    }
     clearActiveFlow(userId);
     navigateTo(userId, "cx:home");
     const view = await renderScreenByName("cx:home", userId, env);
@@ -336,6 +351,10 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   }
 
   if (cmd === "/status") {
+    if (!isOwner(userId, env)) {
+      await sendMessage(env, chatId, "⛔ Команда доступна только владельцу платформы.");
+      return;
+    }
     recordEvent("command", "/status", userId);
     const aiReady = Boolean(env.GEMINI_API_KEY);
     const dbReady = Boolean(env.CXRNER_SUPABASE_URL && env.CXRNER_SUPABASE_SERVICE_ROLE_KEY);
