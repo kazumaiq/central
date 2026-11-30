@@ -13,6 +13,20 @@ import {
   setDefaultChannelConfig,
   upsertChannelConfig
 } from "./channels.js";
+import {
+  EDIT_MODES,
+  EDITORIAL_RULES,
+  STYLE_PRESETS,
+  compareFacts,
+  formatValidationLine,
+  getEditModeTitle,
+  isValidEditMode,
+  layoutHintFor,
+  rewritePost,
+  sanitizeTelegramHtml,
+  validatePostHtml,
+  visibleLength
+} from "./editorial.js";
 import { fetchUnifiedReleases } from "./cxrner.js";
 import {
   analyzeMusicLink,
@@ -68,7 +82,7 @@ export const POST_TEMPLATES = {
 };
 
 export const CONTENT_SYSTEM_INSTRUCTION = buildBrandVoiceSystemPrompt(
-  "Создавай готовые публикации для Telegram-канала @cxrnermusic с идеальной Telegram HTML-разметкой."
+  `Создавай готовые публикации для Telegram-канала @cxrnermusic с идеальной Telegram HTML-разметкой.\n${EDITORIAL_RULES}`
 );
 
 /**
@@ -76,29 +90,7 @@ export const CONTENT_SYSTEM_INSTRUCTION = buildBrandVoiceSystemPrompt(
  * converting stray Markdown (**bold**) if the model emitted any.
  */
 export function normalizeTelegramPostHtml(raw = "") {
-  let text = String(raw || "")
-    .replace(/^```(?:html)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .trim();
-
-  // Strip unsupported HTML tags while keeping b, i, u, s, code, pre, blockquote, a
-  text = text.replace(/<\/?([a-zA-Z0-9-]+)(\s[^>]*)?>/g, (full, tag, attrs = "") => {
-    const t = tag.toLowerCase();
-    if (["b", "strong", "i", "em", "u", "s", "code", "pre", "blockquote"].includes(t)) {
-      return full.startsWith("</") ? `</${t === "strong" ? "b" : t === "em" ? "i" : t}>` : `<${t === "strong" ? "b" : t === "em" ? "i" : t}>`;
-    }
-    if (t === "a") {
-      if (full.startsWith("</")) return "</a>";
-      const hrefMatch = attrs.match(/href=["']([^"']+)["']/i);
-      const valid = hrefMatch ? validateHttpUrl(hrefMatch[1]) : null;
-      return valid ? `<a href="${valid}">` : "";
-    }
-    return "";
-  });
-
-  return text.trim();
+  return sanitizeTelegramHtml(raw);
 }
 
 function parseHeadlinesAndPost(aiRaw = "", fallbackUrl = "") {
@@ -153,6 +145,7 @@ export async function generateStructuredPost({
   const prompt = [
     `Формат публикации: ${tpl.title} (#${tpl.num || 1}).`,
     `Задача: ${tpl.blueprint}`,
+    ...(layoutHintFor(tpl.id || formatKey) ? [`Структура именно для этого типа поста (не используй один и тот же шаблон):\n${layoutHintFor(tpl.id || formatKey)}`] : []),
     `Проверенные входные данные:\n${brief}`,
     ...(primaryUrl ? [`Основная ссылка публикации (обязательно встрой кликабельно через <a href="${primaryUrl}">...</a>): ${primaryUrl}`] : []),
     ...(extraInstruction ? [`Дополнительные указания владельца:\n${extraInstruction}`] : []),
@@ -395,17 +388,29 @@ export async function buildDraftPreviewScreen(draft, userId, env = {}) {
     ? `${channelBadgeIcon(targetChannel)} <b>Активный канал:</b> ${esc(targetChannel.title)} (<code>${esc(targetChannel.chatId || "не задан")}</code>)${draft.channelLocked ? " 🔒" : ""}`
     : "📡 <b>Активный канал:</b> не выбран";
 
+  const safeText = sanitizeTelegramHtml(draft.text || "");
+  const verdict = validatePostHtml(safeText, { hasMedia });
+  const bodyForScreen =
+    visibleLength(safeText) > 3200
+      ? `<i>Текст слишком длинный для встроенного экрана (${visibleLength(safeText)} симв.). Нажми «👁 Предпросмотр», чтобы увидеть реальное сообщение.</i>`
+      : safeText;
+
   return {
     text: [
       renderHeader(`Предпросмотр · ${tpl.title}`, metaBadges),
-      draft.text,
+      bodyForScreen,
       "━━━━━━━━━━━━━━━━━━━━",
+      `<i>${formatValidationLine(verdict)}</i>`,
       channelLine,
       hasMedia
         ? "<i>🖼 Обложка прикреплена (нажми «👁 Предпросмотр» для проверки реального фото-поста или «🖼 Изображение» для замены).</i>"
         : "<i>Отредактируй текст, прикрепи обложку или выбери канал отправки кнопками ниже:</i>"
     ].join("\n"),
-    replyMarkup: contentPreviewKeyboard(draft.id, { isOwnerUser: owner, targetChannel })
+    replyMarkup: contentPreviewKeyboard(draft.id, {
+      isOwnerUser: owner,
+      targetChannel,
+      canUndo: Boolean(draft.prevText)
+    })
   };
 }
 
@@ -1073,11 +1078,20 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     const targetChannel = await resolveDraftTargetChannel(draft, userId, env);
     const media = draft.photoFileId || draft.coverUrl;
     if (media) {
+      const previewText = sanitizeTelegramHtml(draft.text || "");
+      const capCheck = validatePostHtml(previewText, { hasMedia: true });
+      if (!capCheck.ok) {
+        await answerCallbackQuery(env, queryId, "⚠️ Подпись к фото не проходит проверку Telegram", true);
+        const view = await buildDraftPreviewScreen(draft, userId, env);
+        await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+        return;
+      }
       await answerCallbackQuery(env, queryId, "Отправляю превью с обложкой…");
-      await sendPhoto(env, chatId, media, draft.text, {
+      await sendPhoto(env, chatId, media, previewText, {
         replyMarkup: contentPreviewKeyboard(draft.id, {
           isOwnerUser: isOwner(userId, env),
-          targetChannel
+          targetChannel,
+          canUndo: Boolean(draft.prevText)
         })
       });
       return;
@@ -1182,6 +1196,106 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       ].join("\n"),
       { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
     );
+    return;
+  }
+
+  if (data.startsWith("cs:ed:")) {
+    const rest = data.slice("cs:ed:".length);
+    const [action, ...parts] = rest.split(":");
+    const draftIdFromParts = parts[parts.length - 1];
+    const draft = getDraft(draftIdFromParts);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+
+    if (action === "sty") {
+      await answerCallbackQuery(env, queryId);
+      const rows = Object.entries(STYLE_PRESETS).map(([key, st]) => [
+        btn(`${st.icon} ${st.title}`, `cs:ed:do:st_${key}:${draft.id}`)
+      ]);
+      rows.push([btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        [
+          renderHeader("Изменить стиль", "Факты и ссылки сохраняются"),
+          "Выбери подачу — содержание поста не изменится, только тон и оформление:"
+        ].join("\n"),
+        { replyMarkup: inlineKeyboard(rows) }
+      );
+      return;
+    }
+
+    if (action === "undo") {
+      if (!draft.prevText) {
+        await answerCallbackQuery(env, queryId, "Нечего откатывать", true);
+        return;
+      }
+      const restored = saveDraft({
+        ...draft,
+        text: draft.prevText,
+        prevText: null,
+        status: "draft",
+        pendingConfirmChannelKey: null,
+        pendingConfirmChatId: null
+      });
+      await answerCallbackQuery(env, queryId, "↩️ Возвращён предыдущий текст");
+      const view = await buildDraftPreviewScreen(restored, userId, env);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+
+    if (action === "do") {
+      const modeKey = parts[0];
+      if (!isValidEditMode(modeKey)) {
+        await answerCallbackQuery(env, queryId, "Неизвестный режим", true);
+        return;
+      }
+      const rl = checkRateLimit(userId, "ai");
+      if (!rl.allowed) {
+        await answerCallbackQuery(env, queryId, `Подожди ${rl.retryAfterSec} сек.`, true);
+        return;
+      }
+      await answerCallbackQuery(env, queryId, `${getEditModeTitle(modeKey)}…`);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        `✨ <b>Editorial Engine</b> · ${esc(getEditModeTitle(modeKey))}…`
+      );
+      await sendChatAction(env, chatId, "typing");
+
+      const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
+      const result = await rewritePost({ draft, modeKey, env, userId, hasMedia });
+
+      let current = draft;
+      let banner = "";
+      if (result.ok && result.html !== sanitizeTelegramHtml(draft.text || "")) {
+        current = saveDraft({
+          ...draft,
+          prevText: draft.text,
+          text: result.html,
+          status: "draft",
+          pendingConfirmChannelKey: null,
+          pendingConfirmChatId: null
+        });
+        banner = `✅ ${getEditModeTitle(modeKey)}: готово${result.usedAi ? "" : " (локальное оформление)"}. ${result.notes.join(" ")}`;
+      } else if (result.ok) {
+        banner = `ℹ️ ${result.notes.join(" ") || "Изменений нет."}`;
+      } else {
+        banner = `⚠️ ${result.reason}`;
+      }
+
+      const view = await buildDraftPreviewScreen(current, userId, env);
+      await editMessageText(env, chatId, messageId, `<b>${esc(banner)}</b>\n\n${view.text}`.slice(0, 4096), {
+        replyMarkup: view.replyMarkup
+      });
+      return;
+    }
+
+    await answerCallbackQuery(env, queryId);
     return;
   }
 
@@ -1505,13 +1619,33 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     const channelChatId = targetChannel.chatId;
     const media = draft.photoFileId || draft.coverUrl;
 
+    // Editorial validation: tags, escaping, URLs, Telegram limits (text 4096 / caption 1024)
+    const publishText = sanitizeTelegramHtml(draft.text || "");
+    const publishCheck = validatePostHtml(publishText, { hasMedia: Boolean(media) });
+    if (!publishCheck.ok) {
+      await answerCallbackQuery(env, queryId, "⛔ Пост не прошёл проверку оформления", true);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        [
+          renderHeader("Публикация остановлена", "Проверка оформления"),
+          ...publishCheck.errors.map((e) => `⛔ ${esc(e)}`),
+          "",
+          "Исправь пост (✂️ Сократить / ✨ Улучшить оформление / ✏️ Редактировать) и повтори публикацию."
+        ].join("\n"),
+        { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
+      );
+      return;
+    }
+
     try {
       const sendRes = media
-        ? await sendPhoto(env, channelChatId, media, draft.text, {
+        ? await sendPhoto(env, channelChatId, media, publishText, {
             parseMode: "HTML",
             disablePreview: false
           })
-        : await sendMessage(env, channelChatId, draft.text, {
+        : await sendMessage(env, channelChatId, publishText, {
             parseMode: "HTML",
             disablePreview: false
           });
@@ -1751,15 +1885,20 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
       await sendMessageFn(env, chatId, "⚠️ Текст после знака = пустой.");
       return;
     }
+    const lost = compareFacts(draft.text || "", manualText);
     const updated = saveDraft({
       ...draft,
+      prevText: draft.text,
       text: manualText,
       status: "draft",
       pendingConfirmChannelKey: null,
       pendingConfirmChatId: null
     });
     const view = await buildDraftPreviewScreen(updated, userId, env);
-    await sendMessageFn(env, chatId, view.text, { replyMarkup: view.replyMarkup });
+    const lostNote = lost.missingLinks.length
+      ? `⚠️ <b>В новом тексте нет ссылок:</b> ${lost.missingLinks.map((u) => esc(u)).join(", ")}\n\n`
+      : "";
+    await sendMessageFn(env, chatId, `${lostNote}${view.text}`.slice(0, 4096), { replyMarkup: view.replyMarkup });
     return;
   }
 

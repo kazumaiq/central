@@ -98,12 +98,16 @@ export function contentStudioKeyboard() {
 
 export function contentPreviewKeyboard(
   draftId,
-  { isOwnerUser = false, targetChannel = null } = {}
+  { isOwnerUser = false, targetChannel = null, canUndo = false } = {}
 ) {
   const rows = [
     [btn("✏️ Редактировать", `cs:edt:${draftId}`), btn("🔄 Перегенерировать", `cs:reg:${draftId}`)],
     [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("🖼 Изображение", `cs:img:${draftId}`)],
     [btn("🎨 Дизайн", `cs:dsn:${draftId}`), btn("🔗 Ссылка", `cs:lnk:${draftId}`), btn("📋 Копия", `cs:cpy:${draftId}`)],
+    [btn("✨ Улучшить оформление", `cs:ed:do:fmt:${draftId}`), btn("📝 Сделать текст живее", `cs:ed:do:live:${draftId}`)],
+    [btn("🎨 Изменить стиль", `cs:ed:sty:${draftId}`), btn("🔥 Сделать заголовок сильнее", `cs:ed:do:hl:${draftId}`)],
+    [btn("✂️ Сократить", `cs:ed:do:short:${draftId}`), btn("📖 Добавить подробностей", `cs:ed:do:more:${draftId}`)],
+    ...(canUndo ? [[btn("↩️ Вернуть прежний текст", `cs:ed:undo:${draftId}`)]] : []),
     [btn("📡 Выбрать канал", `cs:ch:sel:${draftId}`)]
   ];
 
