@@ -1,4 +1,10 @@
 import { getSystemState, recordError } from "../state/store.js";
+import {
+  payloadHasButtonStyles,
+  payloadHasCustomEmoji,
+  stripButtonStylesFromPayload,
+  stripCustomEmojiFromPayload
+} from "../ui/premium-emoji.js";
 import { stripHtml } from "../utils/format.js";
 
 export const ALLOWED_WEBHOOK_UPDATES = ["message", "callback_query", "edited_message"];
@@ -28,6 +34,23 @@ export async function telegramRequest(env, method, payload = {}, timeoutMs = 100
 
   if (!response.ok || !result?.ok) {
     const desc = result?.description || `HTTP ${response.status}`;
+    const descLow = desc.toLowerCase();
+
+    // Auto-fallback 1: if custom emoji is rejected (e.g. bot owner has no Telegram Premium or invalid ID),
+    // retry cleanly without custom emoji while preserving colored buttons (`style`) and standard emojis.
+    if (
+      response.status === 400 &&
+      payloadHasCustomEmoji(payload) &&
+      (descLow.includes("custom_emoji") || descLow.includes("document_invalid") || descLow.includes("tg-emoji") || descLow.includes("emoji"))
+    ) {
+      return telegramRequest(env, method, stripCustomEmojiFromPayload(payload), timeoutMs);
+    }
+
+    // Auto-fallback 2: if button style is rejected by an older proxy/API, retry without styles.
+    if (response.status === 400 && payloadHasButtonStyles(payload) && descLow.includes("style")) {
+      return telegramRequest(env, method, stripButtonStylesFromPayload(payload), timeoutMs);
+    }
+
     const err = new Error(`Telegram API error (${method}): ${desc}`);
     err.telegramDescription = desc;
     err.httpStatus = response.status;

@@ -198,3 +198,62 @@ test("Stage 14: interactive guide has all 7 topics; delete draft requires confir
   await cb(env, "own:usage", { id: 999, username: "guest" });
   assert.equal(calls.filter((c) => c.method === "editMessageText").length, 0);
 });
+
+
+import { telegramRequest } from "../src/telegram/api.js";
+import { contentPublishConfirmKeyboard } from "../src/ui/keyboards.js";
+
+test("Stage 14: Bot API 9.4 colored buttons (primary/success/danger), custom emoji fallback, and open public AI tools", async () => {
+  const pubKb = contentPublishConfirmKeyboard("dr_1", "main", { channelType: "main" }).inline_keyboard.flat();
+  assert.equal(pubKb.find((b) => b.callback_data === "cs:pub:ok:main:dr_1").style, "success");
+  assert.equal(pubKb.find((b) => b.callback_data === "cs:del:ask:dr_1").style, "danger");
+
+  const guestKb = mainMenuKeyboard({ isOwnerUser: false, isAdminUser: false }).inline_keyboard.flat();
+  assert.equal(guestKb.find((b) => b.callback_data === "ai:home").style, "primary");
+  assert.equal(guestKb.find((b) => b.callback_data === "cs:home").style, "success");
+
+  // Auto-fallback when Telegram rejects custom emoji (preserves colored styles!)
+  const payloads = [];
+  const res = await telegramRequest(
+    {
+      TELEGRAM_BOT_TOKEN: "123:ABC",
+      __fetch: async (_url, opts) => {
+        const body = JSON.parse(opts.body);
+        payloads.push(body);
+        if (payloads.length === 1) {
+          return new Response(JSON.stringify({ ok: false, description: "Bad Request: CUSTOM_EMOJI_INVALID" }), { status: 400 });
+        }
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 42 } }), { status: 200 });
+      }
+    },
+    "sendMessage",
+    {
+      chat_id: 1,
+      text: '<tg-emoji emoji-id="5310169226856644648">⚡</tg-emoji> <b>Hello</b>',
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[{ text: "AI", callback_data: "ai:home", style: "primary", icon_custom_emoji_id: "5310169226856644648" }]] }
+    }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(payloads.length, 2);
+  assert.equal(payloads[1].text, "⚡ <b>Hello</b>");
+  assert.equal(payloads[1].reply_markup.inline_keyboard[0][0].icon_custom_emoji_id, undefined);
+  assert.equal(payloads[1].reply_markup.inline_keyboard[0][0].style, "primary", "Colored button style must survive custom emoji fallback");
+
+  // Regular user can open AI, Content, Design — but NEVER Owner/Personal/Autopilot/Publish
+  resetStoreForTests();
+  const calls = [];
+  const env = mkEnv(calls);
+  const guest = { id: 777111222, username: "new_user" };
+
+  for (const allowed of ["ai:home", "cs:home", "ds:home"]) {
+    calls.length = 0;
+    await cb(env, allowed, guest);
+    assert.ok(calls.some((c) => c.method === "editMessageText"), `Public user should access ${allowed}`);
+  }
+  for (const blocked of ["own:home", "pw:home", "ap:home", "cs:channels", "cs:pub:ok:main:dr_1"]) {
+    calls.length = 0;
+    await cb(env, blocked, guest);
+    assert.equal(calls.filter((c) => c.method === "editMessageText").length, 0, `Public user must be blocked from ${blocked}`);
+  }
+});

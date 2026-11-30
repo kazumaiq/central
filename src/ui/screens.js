@@ -37,17 +37,17 @@ export async function buildHomeScreen(userId, env = {}) {
 
     return {
       text: renderScreen({
-        title: "CXRNER MUSIC",
-        subtitle: "Экосистема независимого музыкального лейбла",
+        title: "AI-студия CXRNER",
+        subtitle: "Умный помощник, контент и дизайн в одном боте",
         sections: [
           renderCard([
-            "▫️ <b>Дистрибуция:</b> 150+ музыкальных площадок",
-            "▫️ <b>Роялти:</b> 70% артисту / 30% лейблу",
-            "▫️ <b>Смарт-ссылки:</b> CXRNER LINK",
-            "▫️ <b>Подача релизов:</b> @moder_cxrner_bot"
+            "🤖 <b>AI Assistant</b> — задайте любой вопрос прямо в чат",
+            "✍️ <b>Создать пост</b> — отправьте ссылку на трек или тему, и бот оформит публикацию",
+            "🎨 <b>Дизайн-студия</b> — концепции обложек 3000×3000 и готовые промпты",
+            "🎵 <b>CXRNER MUSIC</b> — дистрибуция на 150+ площадок · роялти 70/30"
           ])
         ],
-        action: "Выберите нужный раздел:"
+        action: "Просто напишите сообщение, пришлите ссылку или выберите инструмент ниже:"
       }),
       replyMarkup: mainMenuKeyboard({ isOwnerUser: false, isAdminUser: false })
     };

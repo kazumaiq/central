@@ -1,6 +1,6 @@
 import { buildLabelKnowledgeBlock } from "./label-knowledge.js";
 import { checkProjectConfigured, selectRows } from "../db/supabase.js";
-import { isOwner, sanitizeForPrompt, wrapUntrustedData } from "../security/access.js";
+import { isAdmin, isOwner, sanitizeForPrompt, wrapUntrustedData } from "../security/access.js";
 import { getSettings, getSystemState } from "../state/store.js";
 
 const LABEL_KEYWORDS =
@@ -100,7 +100,9 @@ export async function buildLayeredContext(query, env = {}, options = {}) {
   // Layer A: User role & owner custom operational note
   const roleLabel = isOwner(userId, env)
     ? "Владелец и CEO CXRNER MUSIC (@kazumaiq)"
-    : "Администратор команды CXRNER MUSIC";
+    : isAdmin(userId, env)
+      ? "Администратор команды CXRNER MUSIC"
+      : "Пользователь AI-сервиса CXRNER CENTRAL";
   const userMetaLines = [`Роль собеседника: ${roleLabel}.`];
   if (settings.customContextNote) {
     userMetaLines.push(`Актуальный фокус владельца: ${sanitizeForPrompt(settings.customContextNote, 800)}`);
@@ -109,7 +111,7 @@ export async function buildLayeredContext(query, env = {}, options = {}) {
   blocks.push(`[БАЗА ЗНАНИЙ CXRNER MUSIC]\n${buildLabelKnowledgeBlock()}`);
 
   // Layer B: Selective CXRNER Label DB context
-  if (!options.skipDbContext && settings.enableDbContext && intents.needsLabelDb) {
+  if (!options.skipDbContext && isAdmin(userId, env) && settings.enableDbContext && intents.needsLabelDb) {
     try {
       const labelBlock = customLabelContextBuilder
         ? await customLabelContextBuilder(query, env)

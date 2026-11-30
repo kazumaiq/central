@@ -294,9 +294,9 @@ export function pickNextAutopilotSlot(config = {}, now = new Date(), excludeSlot
 
 export function autopilotProposalKeyboard(draftId) {
   return inlineKeyboard([
-    [btn("🚀 Опубликовать в основной канал", `cs:pub:ask:main:${draftId}`)],
-    [btn("🧪 Отправить в тестовый канал", `cs:pub:ask:test:${draftId}`)],
-    [btn("✏️ Редактировать", `cs:edt:${draftId}`), btn("🔄 Перегенерировать", `cs:reg:${draftId}`)],
+    [btn("🚀 Опубликовать в основной канал", `cs:pub:ask:main:${draftId}`, { style: "success" })],
+    [btn("🧪 Отправить в тестовый канал", `cs:pub:ask:test:${draftId}`, { style: "primary" })],
+    [btn("✏️ Редактировать", `cs:edt:${draftId}`, { style: "primary" }), btn("🔄 Перегенерировать", `cs:reg:${draftId}`)],
     [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("⏭ Другая тема", `ap:skip:${draftId}`)],
     [btn("🤖 Автопилот", "ap:home"), btn("🏠 Главное меню", "nav:home")]
   ]);
@@ -408,9 +408,9 @@ export async function buildAutopilotHomeView(userId, env = {}, banner = "") {
   const cfg = await loadAutopilotConfig(env, userId);
 
   const rows = [
-    [btn("⚡ Предложить пост сейчас", "ap:now")],
+    [btn("⚡ Предложить пост сейчас", "ap:now", { style: "primary" })],
     [
-      btn(cfg.enabled ? "⏸ Выключить автопилот" : "▶️ Включить автопилот", "ap:toggle"),
+      btn(cfg.enabled ? "⏸ Выключить автопилот" : "▶️ Включить автопилот", "ap:toggle", { style: cfg.enabled ? "danger" : "success" }),
       btn("⏱ Сменить частоту", "ap:freq")
     ],
     [btn("🎯 Сменить фокус", "ap:focus")],

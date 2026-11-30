@@ -1,9 +1,10 @@
+import { tgEmoji } from "./premium-emoji.js";
 import { esc, formatLatency, formatTimestamp } from "../utils/format.js";
 
 export const DIVIDER = "────────────────────";
 
 export function renderHeader(title, subtitle = "") {
-  const top = `🟣 <b>CXRNER CENTRAL</b> · <b>${esc(title)}</b>`;
+  const top = `${tgEmoji("brand", "🟣")} <b>CXRNER CENTRAL</b> · <b>${esc(title)}</b>`;
   if (!subtitle) return top;
   return `${top}\n<i>${esc(subtitle)}</i>`;
 }

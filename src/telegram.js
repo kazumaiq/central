@@ -209,7 +209,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
 
   const photos = Array.isArray(message?.photo) ? message.photo : [];
   const bestPhotoFileId = photos.length > 0 ? photos[photos.length - 1]?.file_id : null;
-  if (activeFlow?.type === "content_image" && bestPhotoFileId && isAdmin(userId, env)) {
+  if (activeFlow?.type === "content_image" && bestPhotoFileId && (isAdmin(userId, env) || getSettings(env).guestMode !== "strict")) {
     await handleContentImageFlow({
       userId,
       chatId,

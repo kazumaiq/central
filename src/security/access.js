@@ -63,8 +63,9 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
     data.startsWith("ap:") ||
     data.startsWith("pw:") ||
     data.startsWith("cs:pub:") ||
-    data.startsWith("cs:ch:def:") ||
-    data.startsWith("cs:ch:prom:") ||
+    data.startsWith("cs:ch:") ||
+    data === "cs:channels" ||
+    data === "cs:history" ||
     data.startsWith("set:mut:")
   ) {
     if (!isOwner(userId, env)) {
@@ -76,9 +77,17 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
     return { allowed: true };
   }
 
-  // Admin-only workspaces: AI Assistant, CXRNER DB internal views, Content Studio, Design Studio, Analytics
-  const publicCallbacks = new Set(["nav:home", "nav:help", "guest:info", "guest:faq"]);
-  if (!publicCallbacks.has(data) && !isAdmin(userId, env)) {
+  // Public self-service AI/Content/Design tools (never touch private DBs or channel publishing)
+  const isPublicTool =
+    data === "nav:home" ||
+    data === "nav:back" ||
+    data === "nav:help" ||
+    data.startsWith("help:") ||
+    data.startsWith("guest:") ||
+    data.startsWith("ai:") ||
+    data.startsWith("ds:") ||
+    data.startsWith("cs:");
+  if (!isPublicTool && !isAdmin(userId, env)) {
     return {
       allowed: false,
       reason: "🔒 Этот раздел доступен только авторизованной команде CXRNER MUSIC."

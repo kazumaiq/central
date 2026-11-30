@@ -44,6 +44,7 @@ import {
 import {
   checkRateLimit,
   consumeIdempotencyKey,
+  isAdmin,
   isOwner
 } from "../security/access.js";
 import {
@@ -299,7 +300,10 @@ export async function buildContentHomeView(userId, env = {}) {
       ],
       action: "Отправьте ссылку на трек в чат или выберите действие:"
     }),
-    replyMarkup: contentStudioKeyboard()
+    replyMarkup: contentStudioKeyboard({
+      isOwnerUser: isOwner(userId, env),
+      isAdminUser: isAdmin(userId, env)
+    })
   };
 }
 
@@ -609,7 +613,7 @@ export function buildProposalView(draft, pe) {
   return {
     text,
     replyMarkup: inlineKeyboard([
-      [btn("✅ Принять правки", `cs:ed:acc:${draft.id}`), btn("↩️ Отменить", `cs:ed:can:${draft.id}`)],
+      [btn("✅ Принять правки", `cs:ed:acc:${draft.id}`, { style: "success" }), btn("↩️ Отменить", `cs:ed:can:${draft.id}`, { style: "danger" })],
       [btn("🔄 Ещё раз", `cs:ed:rep:${draft.id}`), btn("✏️ Дополнить инструкцию", `cs:ed:add:${draft.id}`)],
       [btn("👁 Полный предпросмотр", `cs:ed:full:${draft.id}`)]
     ])
@@ -1801,7 +1805,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       }),
       {
         replyMarkup: inlineKeyboard([
-          [btn("🗑 Да, удалить", `cs:del:${draft.id}`), btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+          [btn("🗑 Да, удалить", `cs:del:${draft.id}`, { style: "danger" }), btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
         ])
       }
     );

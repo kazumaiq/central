@@ -4,7 +4,7 @@ import {
   persistOwnerChatTurnToD1,
   syncOwnerSettingsToD1
 } from "../db/personal-d1-service.js";
-import { checkRateLimit } from "../security/access.js";
+import { checkRateLimit, isAdmin } from "../security/access.js";
 import {
   appendChatTurn,
   clearActiveFlow,
@@ -55,7 +55,7 @@ export function buildAiHomeView(userId, env = {}) {
     }),
     replyMarkup: aiAssistantKeyboard({
       hasHistory: session.chatHistory.length > 0,
-      dbContextOn: settings.enableDbContext
+      isAdminUser: isAdmin(userId, env)
     })
   };
 }
