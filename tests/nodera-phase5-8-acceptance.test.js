@@ -32,7 +32,7 @@ test("NODERA Phase 5-8 E2E: new user /start -> welcome -> onboarding -> 8-item m
     // 1. /start for brand-new user shows commercial NODERA welcome screen
     await handleTelegramUpdate({ message: { chat: { id: 909090 }, from: client, text: "/start" } }, env);
     const welcome = calls.find((c) => c.method === "sendMessage").payload;
-    assert.ok(welcome.text.includes("Добро пожаловать в NODERA"));
+    assert.ok(welcome.text.includes("<b>NODERA</b>"));
     assert.ok(welcome.reply_markup.inline_keyboard.flat().some((b) => b.callback_data === "onb:trial"));
 
     // 2. Onboarding creates workspace + 3-day pilot

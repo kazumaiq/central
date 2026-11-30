@@ -22,7 +22,7 @@ import { checkRateLimit, DEFAULT_OWNER_ID } from "../security/access.js";
 import { clearActiveFlow, getSession, setActiveFlow } from "../state/store.js";
 import { answerCallbackQuery, editMessageText, sendChatAction, sendMessage } from "../telegram/api.js";
 import { btn, inlineKeyboard, navRow } from "../ui/keyboards.js";
-import { PREMIUM_EMOJI } from "../ui/premium-emoji.js";
+import { PREMIUM_EMOJI, tgEmoji } from "../ui/premium-emoji.js";
 import { esc, renderCard, renderErrorCard, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { formatNumber, truncate } from "../utils/format.js";
 import { fetchLiveChannelSnapshot } from "./channel-audit.js";
@@ -52,25 +52,31 @@ export function extractChannelHandle(raw = "", forwardedChat = null) {
 }
 
 export function buildNoderaWelcomeView() {
+  const brandIcon = tgEmoji("brand", "⚡");
+  const fireIcon = tgEmoji("fire", "🔥");
+  const sparkIcon = tgEmoji("like", "✨");
+
   return {
-    text: renderScreen({
-      title: "Добро пожаловать в NODERA",
-      subtitle: "AI-операционная система для Telegram-каналов и проектов",
-      sections: [
-        renderCard([
-          "🔍 <b>Начните с бесплатного AI-аудита вашего канала:</b> отправьте <code>@username</code> или ссылку — за 15 секунд NODERA изучит посты, охваты и стиль, найдёт точки роста и предложит готовый пост.",
-          "",
-          "🎁 <b>Пилот:</b> 3 дня бесплатно без привязки карты",
-          `💎 <b>Тариф PRO:</b> ${PRO_PRICE_RUB} ₽ за ${PRO_DURATION_DAYS} дней (через @kazumaiq)`
-        ])
-      ],
-      action: "Проверьте свой канал прямо сейчас или запустите пилот:"
-    }),
+    text: [
+      `${brandIcon} <b>NODERA</b> — AI-система, которая реально ведёт ваш Telegram-канал.`,
+      "",
+      renderCard([
+        `${fireIcon} <b>AI-аудит канала за 15 сек</b> — посты, охваты, стиль и точки роста`,
+        `${sparkIcon} <b>Контент и редактор</b> — готовые посты и точечные правки без воды`,
+        `🎁 <b>3 дня бесплатно</b> — полный пилот без карты и автосписаний`,
+        `💎 <b>PRO · ${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней</b> — всё в одном пространстве`
+      ])
+    ].join("\n"),
     replyMarkup: inlineKeyboard([
-      [btn("🔍 Бесплатный аудит моего канала", "onb:audit", { style: "success", icon: PREMIUM_EMOJI.fire.id })],
-      [btn("🚀 Начать 3-дневный пилот", "onb:trial", { style: "primary", icon: PREMIUM_EMOJI.brand.id })],
-      [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.)`, "onb:pro")],
-      [btn("📖 Как это работает", "onb:how"), btn("ℹ️ О NODERA", "onb:about")]
+      [
+        btn("🔍 Аудит канала", "onb:audit", { style: "success", icon: PREMIUM_EMOJI.fire.id }),
+        btn("🚀 3 дня бесплатно", "onb:trial", { style: "primary", icon: PREMIUM_EMOJI.brand.id })
+      ],
+      [btn(`💎 Активировать PRO · ${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.`, "onb:pro")],
+      [
+        btn("📖 Как работает", "onb:how"),
+        { text: "🌐 Сайт NODERA", url: "https://central-sage-xi.vercel.app" }
+      ]
     ])
   };
 }
