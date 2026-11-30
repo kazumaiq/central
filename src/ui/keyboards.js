@@ -84,17 +84,22 @@ export function growthHubKeyboard() {
   ]);
 }
 
-export function aiAssistantKeyboard({ hasHistory = false, isAdminUser = true } = {}) {
-  const rows = isAdminUser
+export function aiAssistantKeyboard({ hasHistory = false, isAdminUser = true, isNoderaTenant = false } = {}) {
+  const rows = isNoderaTenant
     ? [
-        [btn("💬 Спросить AI", "ai:prompt", { style: "primary" }), btn("📋 Сводка по лейблу", "ai:quick:summary")],
-        [btn("📥 Анализ заявок", "ai:quick:forms"), btn("📣 Идеи продвижения", "ai:quick:promo")],
-        [btn("🎵 Помощь с релизами", "ai:quick:releases"), btn("📊 Анализ лейбла", "ai:quick:audit")]
+        [btn("💬 Спросить AI", "ai:prompt", { style: "primary" }), btn("💡 Идеи постов", "ai:quick:ideas")],
+        [btn("📣 План продвижения", "ai:quick:promo"), btn("🔍 Аудит канала", "onb:audit", { style: "success" })]
       ]
-    : [
-        [btn("💬 Спросить AI", "ai:prompt", { style: "primary" }), btn("📣 Идеи продвижения", "ai:quick:promo")],
-        [btn("🎵 Помощь с релизами", "ai:quick:releases"), btn("ℹ️ О лейбле и 70/30", "guest:faq")]
-      ];
+    : isAdminUser
+      ? [
+          [btn("💬 Спросить AI", "ai:prompt", { style: "primary" }), btn("📋 Сводка по лейблу", "ai:quick:summary")],
+          [btn("📥 Анализ заявок", "ai:quick:forms"), btn("📣 Идеи продвижения", "ai:quick:promo")],
+          [btn("🎵 Помощь с релизами", "ai:quick:releases"), btn("📊 Анализ лейбла", "ai:quick:audit")]
+        ]
+      : [
+          [btn("💬 Спросить AI", "ai:prompt", { style: "primary" }), btn("📣 Идеи продвижения", "ai:quick:promo")],
+          [btn("🎵 Помощь с релизами", "ai:quick:releases"), btn("ℹ️ О лейбле и 70/30", "guest:faq")]
+        ];
   if (hasHistory) {
     rows.push([btn("🧹 Очистить диалог", "ai:clear", { style: "danger" })]);
   }
@@ -118,7 +123,18 @@ export function cxrnerHubKeyboard() {
   ]);
 }
 
-export function contentStudioKeyboard({ isOwnerUser = true, isAdminUser = true } = {}) {
+export function contentStudioKeyboard({ isOwnerUser = true, isAdminUser = true, isNoderaTenant = false } = {}) {
+  if (isNoderaTenant) {
+    return inlineKeyboard([
+      [
+        btn("✨ Создать публикацию", "cs:cats", { style: "success" }),
+        btn("📝 Черновики", "cs:drafts", { style: "primary" })
+      ],
+      [btn("🎨 Дизайн-студия", "ds:home"), btn("📡 Мои каналы", "ws:channels")],
+      navRow("nav:back")
+    ]);
+  }
+
   const rows = [
     [
       btn("🔗 Пост по ссылке", "cs:link", { style: "primary" }),
@@ -198,7 +214,15 @@ export function contentPublishConfirmKeyboard(
   ]);
 }
 
-export function designStudioKeyboard() {
+export function designStudioKeyboard({ isNoderaTenant = false } = {}) {
+  if (isNoderaTenant) {
+    return inlineKeyboard([
+      [btn("🖼 Обложки и баннеры", "ds:new:cover", { style: "primary" }), btn("🎬 Идеи визуалов", "ds:new:visual", { style: "primary" })],
+      [btn("✨ Промпты генерации", "ds:new:prompt"), btn("🧬 Брендинг проекта", "ds:new:brand")],
+      [btn("📣 Рекламные креативы", "ds:new:ads"), btn("🎨 Референсы", "ds:new:refs")],
+      navRow("nav:back")
+    ]);
+  }
   return inlineKeyboard([
     [btn("🖼 Обложки 3000×3000", "ds:new:cover", { style: "primary" }), btn("🎬 Идеи визуалов", "ds:new:visual", { style: "primary" })],
     [btn("✨ Промпты генерации", "ds:new:prompt"), btn("🧬 Брендинг артиста", "ds:new:brand")],

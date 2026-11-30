@@ -1,5 +1,8 @@
 import { buildBrandVoiceSystemPrompt, CONTENT_FORMATS } from "../ai/brand-voice.js";
 import { generateReply } from "../ai/gemini.js";
+import { compileWorkspaceSystemPrompt } from "../ai/workspace-ai.js";
+import { resolveWorkspaceContext } from "../core/context.js";
+import { isMultiTenantActive } from "./nodera-ui.js";
 import {
   channelBadgeIcon,
   evaluateChannelReadiness,
@@ -102,7 +105,11 @@ export function normalizeTelegramPostHtml(raw = "") {
   return sanitizeTelegramHtml(raw);
 }
 
-function parseHeadlinesAndPost(aiRaw = "", fallbackUrl = "") {
+function isNoderaCustomer(userId, env = {}) {
+  return isMultiTenantActive(env) && !isOwner(userId, env);
+}
+
+function parseHeadlinesAndPost(aiRaw = "", fallbackUrl = "", { nodera = false } = {}) {
   const raw = String(aiRaw || "").trim();
   const headlines = [];
 
@@ -122,16 +129,18 @@ function parseHeadlinesAndPost(aiRaw = "", fallbackUrl = "") {
 
   // Ensure the primary link is present if provided and not already linked
   if (fallbackUrl && !normalizedPost.includes(fallbackUrl)) {
-    normalizedPost = `${normalizedPost}\n\n🔗 <a href="${fallbackUrl}">Слушать / Открыть релиз</a>`;
+    const linkLabel = nodera ? "Открыть ссылку" : "Слушать / Открыть релиз";
+    normalizedPost = `${normalizedPost}\n\n🔗 <a href="${fallbackUrl}">${linkLabel}</a>`;
   }
 
   if (headlines.length === 0) {
     const firstLine = stripHtml(normalizedPost.split("\n")[0] || "").trim();
     if (firstLine) {
+      const cleanLine = firstLine.replace(/^[^\p{L}\p{N}]+/u, "");
       headlines.push(
         firstLine,
-        `🔥 ${firstLine.replace(/^[^\p{L}\p{N}]+/u, "")}`,
-        `⚡ CXRNER MUSIC: ${firstLine.replace(/^[^\p{L}\p{N}]+/u, "")}`
+        `🔥 ${cleanLine}`,
+        nodera ? `⚡ ${cleanLine}` : `⚡ CXRNER MUSIC: ${cleanLine}`
       );
     }
   }
@@ -150,14 +159,15 @@ export async function generateStructuredPost({
   env,
   userId
 }) {
-  const tpl = POST_TEMPLATES[formatKey] || CONTENT_FORMATS.release;
+  const nodera = isNoderaCustomer(userId, env);
+  const tpl = POST_TEMPLATES[formatKey] || CONTENT_FORMATS.news;
   const prompt = [
     `Формат публикации: ${tpl.title} (#${tpl.num || 1}).`,
     `Задача: ${tpl.blueprint}`,
     ...(layoutHintFor(tpl.id || formatKey) ? [`Структура именно для этого типа поста (не используй один и тот же шаблон):\n${layoutHintFor(tpl.id || formatKey)}`] : []),
     `Проверенные входные данные:\n${brief}`,
     ...(primaryUrl ? [`Основная ссылка публикации (обязательно встрой кликабельно через <a href="${primaryUrl}">...</a>): ${primaryUrl}`] : []),
-    ...(extraInstruction ? [`Дополнительные указания владельца:\n${extraInstruction}`] : []),
+    ...(extraInstruction ? [`Дополнительные указания:\n${extraInstruction}`] : []),
     "",
     "Верни ответ СТРОГО в двух секциях:",
     "===HEADLINES===",
@@ -168,16 +178,29 @@ export async function generateStructuredPost({
     "Готовый текст поста в Telegram HTML-разметке (первая строка — лучший жирный заголовок <b>...</b>)."
   ].join("\n\n");
 
+  let systemInstruction = CONTENT_SYSTEM_INSTRUCTION;
+  if (nodera) {
+    const ctx = await resolveWorkspaceContext(env, { id: userId });
+    if (ctx?.workspace) {
+      systemInstruction = await compileWorkspaceSystemPrompt(
+        ctx,
+        `Создавай готовые публикации для Telegram с идеальной Telegram HTML-разметкой.\n${EDITORIAL_RULES}`
+      );
+    } else {
+      systemInstruction = `Ты — редактор Telegram-канала на платформе NODERA. Создавай готовые публикации в валидном Telegram HTML.\n${EDITORIAL_RULES}`;
+    }
+  }
+
   const aiReply = await generateReply(prompt, env, {
     userId,
-    systemInstructionOverride: CONTENT_SYSTEM_INSTRUCTION,
+    systemInstructionOverride: systemInstruction,
     temperature: 0.74,
     maxOutputTokens: 1400,
     skipHistory: true,
     isInternalTask: true
   });
 
-  const parsed = parseHeadlinesAndPost(aiReply, primaryUrl);
+  const parsed = parseHeadlinesAndPost(aiReply, primaryUrl, { nodera });
   recordGeneration({
     userId: String(userId || ""),
     formatKey: tpl.id || formatKey,
@@ -226,6 +249,37 @@ export const FORMAT_CATEGORIES = {
   }
 };
 
+export const NODERA_FORMAT_CATEGORIES = {
+  news: {
+    id: "news",
+    icon: "⚡",
+    title: "Новости, анонсы и кейсы",
+    desc: "Анонсы, важные обновления проекта и разборы кейсов",
+    formats: ["news", "announce", "case_review"]
+  },
+  edu: {
+    id: "edu",
+    icon: "🧠",
+    title: "Экспертный контент",
+    desc: "Практические гайды, инструкции и полезные разборы",
+    formats: ["edu"]
+  },
+  activities: {
+    id: "activities",
+    icon: "🎁",
+    title: "Вовлечение и опросы",
+    desc: "Опросы, обсуждения и интерактивные активности для аудитории",
+    formats: ["poll_post", "contest"]
+  },
+  analytics: {
+    id: "analytics",
+    icon: "📊",
+    title: "Итоги и подборки",
+    desc: "Еженедельные итоги, подборки материалов и результаты",
+    formats: ["best_comp", "stream_results"]
+  }
+};
+
 export function searchFormatsByQuery(query = "") {
   const q = String(query || "").trim().toLowerCase();
   if (!q) return [];
@@ -234,7 +288,26 @@ export function searchFormatsByQuery(query = "") {
   );
 }
 
-export function buildFormatCategoriesView() {
+export function buildFormatCategoriesView({ isNoderaTenant = false } = {}) {
+  if (isNoderaTenant) {
+    const cats = Object.values(NODERA_FORMAT_CATEGORIES);
+    const rows = [
+      [btn("⚡ Новости и кейсы", "cs:cat:news"), btn("🧠 Экспертный", "cs:cat:edu")],
+      [btn("🎁 Вовлечение", "cs:cat:activities"), btn("📊 Итоги и подборки", "cs:cat:analytics")],
+      navRow("cs:home")
+    ];
+    const lines = cats.map((c) => `${c.icon} <b>${esc(c.title)}</b> (${c.formats.length}) — ${esc(c.desc)}`);
+    return {
+      text: renderScreen({
+        title: "Выбор формата публикации",
+        subtitle: "NODERA Content Studio",
+        sections: [renderCard(lines)],
+        action: "Выберите категорию:"
+      }),
+      replyMarkup: inlineKeyboard(rows)
+    };
+  }
+
   const cats = Object.values(FORMAT_CATEGORIES);
   const rows = [
     [btn("🎵 Релизы и артисты", "cs:cat:releases"), btn("⚡ Новости и объявления", "cs:cat:news")],
@@ -255,9 +328,10 @@ export function buildFormatCategoriesView() {
   };
 }
 
-export function buildCategoryFormatsView(categoryId) {
-  const cat = FORMAT_CATEGORIES[categoryId];
-  if (!cat) return buildFormatCategoriesView();
+export function buildCategoryFormatsView(categoryId, { isNoderaTenant = false } = {}) {
+  const registry = isNoderaTenant ? NODERA_FORMAT_CATEGORIES : FORMAT_CATEGORIES;
+  const cat = registry[categoryId];
+  if (!cat) return buildFormatCategoriesView({ isNoderaTenant });
   const list = cat.formats.map((id) => CONTENT_FORMATS[id]).filter(Boolean);
   const rows = [];
   for (let i = 0; i < list.length; i += 2) {
@@ -276,7 +350,38 @@ export function buildCategoryFormatsView(categoryId) {
 }
 
 export async function buildContentHomeView(userId, env = {}) {
+  const nodera = isNoderaCustomer(userId, env);
   const drafts = listDraftsForUser(userId);
+  const hint = consumeSectionHint(userId, "content", env);
+
+  if (nodera) {
+    const ctx = await resolveWorkspaceContext(env, { id: userId });
+    const wsChannels = ctx?.repo ? await ctx.repo.listChannels() : [];
+    const mainWs = wsChannels.find((c) => c.channel_type !== "test");
+    const testWs = wsChannels.find((c) => c.channel_type === "test");
+
+    return {
+      text: renderScreen({
+        title: "NODERA · Content Studio",
+        subtitle: ctx?.workspace?.name || "Создание и редактура публикаций",
+        hint,
+        sections: [
+          renderCard([
+            `📡 <b>Основной канал:</b> ${mainWs ? esc(mainWs.title) : "не подключён"}`,
+            `🧪 <b>Тестовый канал:</b> ${testWs ? esc(testWs.title) : "не подключён"}`,
+            `📝 <b>Черновики:</b> ${drafts.length}`
+          ])
+        ],
+        action: "Выберите формат публикации или откройте черновики:"
+      }),
+      replyMarkup: contentStudioKeyboard({
+        isOwnerUser: false,
+        isAdminUser: false,
+        isNoderaTenant: true
+      })
+    };
+  }
+
   const [published, channels] = await Promise.all([
     getUnifiedPublishHistory(env, userId, 20),
     listChannels(env, userId)
@@ -284,7 +389,6 @@ export async function buildContentHomeView(userId, env = {}) {
   const basket = getSession(userId).fridayDropBasket || [];
   const mainCh = channels.find((c) => c.id === "main");
   const testCh = channels.find((c) => c.id === "test");
-  const hint = consumeSectionHint(userId, "content", env);
 
   return {
     text: renderScreen({
@@ -1172,7 +1276,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     clearActiveFlow(userId);
     navigateTo(userId, "cs:cats");
     await answerCallbackQuery(env, queryId);
-    const view = buildFormatCategoriesView();
+    const view = buildFormatCategoriesView({ isNoderaTenant: isNoderaCustomer(userId, env) });
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -1181,7 +1285,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     const catId = data.slice("cs:cat:".length);
     clearActiveFlow(userId);
     await answerCallbackQuery(env, queryId);
-    const view = buildCategoryFormatsView(catId);
+    const view = buildCategoryFormatsView(catId, { isNoderaTenant: isNoderaCustomer(userId, env) });
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -2193,7 +2297,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 handleContentCallback.renderScreen = async (screenName, userId, env) => {
   if (screenName === "cs:friday") return buildFridayDropBasketView(userId);
   if (screenName === "cs:channels") return buildChannelSelectionView(userId, env, null);
-  if (screenName === "cs:cats") return buildFormatCategoriesView();
+  if (screenName === "cs:cats") return buildFormatCategoriesView({ isNoderaTenant: isNoderaCustomer(userId, env) });
   return buildContentHomeView(userId, env);
 };
 

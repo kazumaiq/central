@@ -1,5 +1,5 @@
 import { generateReply } from "../ai/gemini.js";
-import { checkRateLimit } from "../security/access.js";
+import { checkRateLimit, isOwner } from "../security/access.js";
 import {
   clearActiveFlow,
   getSession,
@@ -16,12 +16,22 @@ import {
 import { btn, designStudioKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { consumeSectionHint } from "../ui/hints.js";
 import { esc, renderCard, renderHeader, renderScreen } from "../ui/theme.js";
+import { isMultiTenantActive } from "./nodera-ui.js";
+
+function isNoderaCustomer(userId, env = {}) {
+  return isMultiTenantActive(env) && !isOwner(userId, env);
+}
 
 export const DESIGN_SYSTEM_INSTRUCTION = [
   "Ты — арт-директор и визуальный продюсер музыкального лейбла CXRNER MUSIC.",
   "Визуальный код лейбла: Dark Premium, глубокий чёрный и фиолетовый (#0D081D, #8B5CF6), электрический синий/циан акценты, кинематографичный контраст, чистая современная типографика, хромированные/стеклянные/плёночные текстуры.",
   "Учитывай технические стандарты дистрибуции (обложки строго 3000x3000 px, без сторонних логотипов, водяных знаков и мелкого нечитаемого текста).",
   "Всегда давай конкретные, применимые на практике концепты и готовые к копированию англоязычные промпты (для бесплатного использования в генераторах Midjourney / Flux / Ideogram / Leonardo) без воды."
+].join("\n");
+
+export const NODERA_DESIGN_SYSTEM_INSTRUCTION = [
+  "Ты — арт-директор и визуальный продюсер платформы NODERA для Telegram-каналов, брендов, медиа и цифровых проектов.",
+  "Давай конкретные, применимые на практике визуальные концепты, композицию, цветовые палитры (HEX) и готовые к копированию англоязычные промпты (для Flux / Midjourney / Ideogram / Leonardo) без воды."
 ].join("\n");
 
 export const DESIGN_TOOLS = {
@@ -63,34 +73,85 @@ export const DESIGN_TOOLS = {
   }
 };
 
+export const NODERA_DESIGN_TOOLS = {
+  cover: {
+    icon: "🖼",
+    title: "Обложки и баннеры",
+    hint: "Опишите тему поста, продукта или канала, желаемое настроение и формат (1:1 для Telegram, 16:9 для обложки).",
+    task: "Предложи 3 сильных визуальных концепта обложки/баннера: 1) Минимализм/символ, 2) Редакционная сцена, 3) Абстрактный 3D/типографика. Для каждого укажи палитру (HEX), композицию и 1 готовый EN-промпт."
+  },
+  visual: {
+    icon: "🎬",
+    title: "Идеи визуалов",
+    hint: "Укажите тему, формат площадки (Telegram-кружки, Reels, Shorts, карточки) и цель ролика.",
+    task: "Разработай 3 концепции короткого визуала (8–15 секунд): хук первых 2 секунд, композиция кадра, ритм и цветовая схема."
+  },
+  prompt: {
+    icon: "✨",
+    title: "Промпты генерации",
+    hint: "Опишите желаемую сцену, объект или стиль на русском языке — я соберу точные профессиональные EN-промпты.",
+    task: "Создай 4 детальных англоязычных промпта (освещение, оптика, материалы, соотношение сторон) в разных стилистиках с кратким пояснением на русском."
+  },
+  brand: {
+    icon: "🧬",
+    title: "Брендинг проекта",
+    hint: "Расскажите о проекте или канале: ниша, характер бренда и целевая аудитория.",
+    task: "Собери компактный бренд-гайд проекта: визуальный архетип, палитра (HEX), стиль аватара и оформления постов в Telegram, шрифтовое направление."
+  },
+  ads: {
+    icon: "📣",
+    title: "Рекламные креативы",
+    hint: "Какой продукт, канал или оффер продвигаем и кто целевая аудитория?",
+    task: "Предложи 3 конверсионных рекламных креатива: визуальный хук, текст на экране и понятный призыв к действию (CTA)."
+  },
+  refs: {
+    icon: "🎨",
+    title: "Визуальные референсы",
+    hint: "Опишите нишу или эстетику, под которую нужен визуальный разбор.",
+    task: "Составь структурный мудборд-разбор: референсные стили, свет, текстуры, композиция и чего избегать."
+  }
+};
+
 export function buildDesignHomeView(userId = null, env = {}) {
+  const nodera = isNoderaCustomer(userId, env);
   const hint = userId ? consumeSectionHint(userId, "design", env) : "";
   return {
     text: renderScreen({
-      title: "Дизайн",
+      title: nodera ? "NODERA · Design Studio" : "Дизайн",
       subtitle: "Обложки, визуалы, брендинг и промпты",
-      hint,
+      hint: nodera ? "" : hint,
       sections: [
-        renderCard([
-          "▫️ <b>Обложки 3000×3000:</b> концепции под требования площадок",
-          "▫️ <b>Визуалы:</b> идеи для Canvas, Видеошотов и Reels",
-          "▫️ <b>Промпты:</b> готовые описания для генерации изображений",
-          "▫️ <b>Брендинг и реклама:</b> стиль артиста и креативы"
-        ])
+        renderCard(
+          nodera
+            ? [
+                "▫️ <b>Обложки и баннеры:</b> концепции для постов и каналов",
+                "▫️ <b>Визуалы:</b> идеи для карточек, Shorts и Reels",
+                "▫️ <b>Промпты:</b> готовые описания для генерации изображений",
+                "▫️ <b>Брендинг и реклама:</b> стиль проекта и креативы"
+              ]
+            : [
+                "▫️ <b>Обложки 3000×3000:</b> концепции под требования площадок",
+                "▫️ <b>Визуалы:</b> идеи для Canvas, Видеошотов и Reels",
+                "▫️ <b>Промпты:</b> готовые описания для генерации изображений",
+                "▫️ <b>Брендинг и реклама:</b> стиль артиста и креативы"
+              ]
+        )
       ],
       action: "Выберите инструмент:"
     }),
-    replyMarkup: designStudioKeyboard()
+    replyMarkup: designStudioKeyboard({ isNoderaTenant: nodera })
   };
 }
 
 async function generateDesignOutput({ toolKey, brief, env, userId }) {
-  const tool = DESIGN_TOOLS[toolKey] || DESIGN_TOOLS.cover;
+  const nodera = isNoderaCustomer(userId, env);
+  const registry = nodera ? NODERA_DESIGN_TOOLS : DESIGN_TOOLS;
+  const tool = registry[toolKey] || registry.cover;
   const prompt = `Инструмент Design Studio: ${tool.title}\nЗадача: ${tool.task}\n\nБриф пользователя:\n${brief}`;
 
   const result = await generateReply(prompt, env, {
     userId,
-    systemInstructionOverride: DESIGN_SYSTEM_INSTRUCTION,
+    systemInstructionOverride: nodera ? NODERA_DESIGN_SYSTEM_INSTRUCTION : DESIGN_SYSTEM_INSTRUCTION,
     temperature: 0.8,
     maxOutputTokens: 1300,
     skipHistory: true,
@@ -103,6 +164,9 @@ async function generateDesignOutput({ toolKey, brief, env, userId }) {
 }
 
 export async function handleDesignCallback({ queryId, userId, chatId, messageId, data, env }) {
+  const nodera = isNoderaCustomer(userId, env);
+  const registry = nodera ? NODERA_DESIGN_TOOLS : DESIGN_TOOLS;
+
   if (data === "ds:home") {
     clearActiveFlow(userId);
     navigateTo(userId, "ds:home");
@@ -114,7 +178,7 @@ export async function handleDesignCallback({ queryId, userId, chatId, messageId,
 
   if (data.startsWith("ds:new:")) {
     const toolKey = data.slice("ds:new:".length);
-    const tool = DESIGN_TOOLS[toolKey];
+    const tool = registry[toolKey];
     if (!tool) {
       await answerCallbackQuery(env, queryId, "Инструмент не найден");
       return;

@@ -57,7 +57,9 @@ import {
 } from "./services/design.js";
 import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
-import { handleWorkspaceCallback, handleWorkspaceTextFlow } from "./services/nodera-ui.js";
+import { generateWorkspaceAiReply } from "./ai/workspace-ai.js";
+import { resolveWorkspaceContext } from "./core/context.js";
+import { handleWorkspaceCallback, handleWorkspaceTextFlow, isMultiTenantActive } from "./services/nodera-ui.js";
 import { handleOnboardingAuditFlow, handleOnboardingCallback, handleOnboardingSetupFlow } from "./services/onboarding.js";
 import {
   handleGrowthCallback,
@@ -442,28 +444,46 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   }
 
   recordEvent("ai_query", prompt, userId);
+  const noderaCustomer = isMultiTenantActive(env) && !isOwner(userId, env);
+  const aiBrand = noderaCustomer ? "NODERA AI" : "CXRNER AI";
+  const aiIcon = noderaCustomer ? "🟢" : "🟣";
+
   const statusMsg = await sendMessage(
     env,
     chatId,
-    "⚡ <b>CXRNER AI</b> · Обрабатываю запрос…",
+    `⚡ <b>${aiBrand}</b> · Обрабатываю запрос…`,
     { parseMode: "HTML" }
   );
   await sendChatAction(env, chatId, "typing");
 
-  const answer = await generateReply(prompt, env, { userId });
+  let answer = "";
+  if (noderaCustomer) {
+    const ctx = await resolveWorkspaceContext(env, message.from || { id: userId });
+    if (ctx?.workspace) {
+      const res = await generateWorkspaceAiReply(ctx, prompt, env);
+      answer = res.reply;
+    } else {
+      answer = await generateReply(prompt, env, { userId });
+    }
+  } else {
+    answer = await generateReply(prompt, env, { userId });
+  }
+
   const settings = getSettings(env);
   if (settings.enableHistory) {
     appendChatTurn(userId, "user", prompt);
     appendChatTurn(userId, "model", answer);
-    await persistOwnerChatTurnToD1(userId, env, {
-      userText: prompt,
-      modelText: answer,
-      modelUsed: settings.activeModel
-    });
+    if (!noderaCustomer) {
+      await persistOwnerChatTurnToD1(userId, env, {
+        userText: prompt,
+        modelText: answer,
+        modelUsed: settings.activeModel
+      });
+    }
   }
 
   const statusMsgId = statusMsg?.result?.message_id;
-  await editMessageText(env, chatId, statusMsgId, `🟣 <b>CXRNER AI</b>\n\n${esc(answer)}`, {
+  await editMessageText(env, chatId, statusMsgId, `${aiIcon} <b>${aiBrand}</b>\n\n${esc(answer)}`, {
     parseMode: "HTML",
     replyMarkup: aiReplyKeyboard()
   });

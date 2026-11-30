@@ -137,7 +137,11 @@ export async function handleCallbackQuery(callbackQuery, env) {
 
   if (data.startsWith("help:")) {
     const topicKey = data.slice("help:".length);
-    const view = buildGuideTopicView(topicKey);
+    const isNoderaTenant =
+      String(env.NODERA_MULTI_TENANT_ENABLED || "").toLowerCase() === "true" &&
+      Boolean(env.NODERA_DB) &&
+      !isOwner(userId, env);
+    const view = buildGuideTopicView(topicKey, { isNoderaTenant });
     await answerCallbackQuery(env, queryId);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;

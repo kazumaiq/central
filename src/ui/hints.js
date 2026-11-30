@@ -115,7 +115,23 @@ export const HELP_TOPICS = {
   }
 };
 
-export function buildGuideHomeView() {
+export function buildGuideHomeView({ isNoderaTenant = false } = {}) {
+  if (isNoderaTenant) {
+    const rows = [
+      [btn("✍️ Создать публикацию", "help:post", { style: "primary" }), btn("✏️ Редактировать текст", "help:edit")],
+      [btn("📡 Подключить канал", "help:channel"), btn("🔍 Аудит канала", "onb:audit", { style: "success" })],
+      navRow("nav:home", false)
+    ];
+
+    return {
+      text: [
+        renderHeader("Справка NODERA", "Короткие пошаговые инструкции"),
+        "Выберите нужный сценарий — внутри 3–4 понятных шага. По вопросам подключения и тарифа: <b>@kazumaiq</b>."
+      ].join("\n"),
+      replyMarkup: inlineKeyboard(rows)
+    };
+  }
+
   const rows = [
     [btn("✍️ Создать публикацию", "help:post"), btn("🔗 Ссылка на релиз", "help:link")],
     [btn("✏️ Редактировать текст", "help:edit"), btn("🚀 Опубликовать пост", "help:publish")],
@@ -133,13 +149,18 @@ export function buildGuideHomeView() {
   };
 }
 
-export function buildGuideTopicView(topicKey) {
+export function buildGuideTopicView(topicKey, { isNoderaTenant = false } = {}) {
   const topic = HELP_TOPICS[topicKey];
-  if (!topic) return buildGuideHomeView();
+  if (!topic) return buildGuideHomeView({ isNoderaTenant });
+
+  const cta =
+    isNoderaTenant && topicKey === "channel"
+      ? { text: "📡 Telegram Channels", data: "ws:channels" }
+      : topic.cta;
 
   const rows = [];
-  if (topic.cta) {
-    rows.push([btn(topic.cta.text, topic.cta.data)]);
+  if (cta) {
+    rows.push([btn(cta.text, cta.data)]);
   }
   rows.push(navRow("nav:help"));
 

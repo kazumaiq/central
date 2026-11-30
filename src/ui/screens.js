@@ -153,6 +153,12 @@ export function buildSettingsStyleScreen(env = {}) {
 export function buildHelpScreen(userId, env = {}) {
   const owner = isOwner(userId, env);
   const admin = isAdmin(userId, env);
+  const noderaTenant =
+    String(env.NODERA_MULTI_TENANT_ENABLED || "").toLowerCase() === "true" && Boolean(env.NODERA_DB) && !owner;
+
+  if (noderaTenant) {
+    return buildGuideHomeView({ isNoderaTenant: true });
+  }
 
   if (!owner && !admin) {
     return buildGuestFaqScreen();

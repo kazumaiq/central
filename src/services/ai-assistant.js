@@ -1,17 +1,18 @@
 import { generateReply } from "../ai/gemini.js";
+import { generateWorkspaceAiReply } from "../ai/workspace-ai.js";
+import { resolveWorkspaceContext } from "../core/context.js";
 import {
   clearOwnerChatHistoryInD1,
   persistOwnerChatTurnToD1,
   syncOwnerSettingsToD1
 } from "../db/personal-d1-service.js";
-import { checkRateLimit, isAdmin } from "../security/access.js";
+import { checkRateLimit, isAdmin, isOwner } from "../security/access.js";
 import {
   appendChatTurn,
   clearActiveFlow,
   clearChatHistory,
   getSession,
   getSettings,
-  getSystemState,
   navigateTo,
   recordEvent,
   setActiveFlow,
@@ -20,7 +21,12 @@ import {
 import { answerCallbackQuery, editMessageText, sendChatAction } from "../telegram/api.js";
 import { aiAssistantKeyboard, aiReplyKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { consumeSectionHint } from "../ui/hints.js";
-import { esc, formatLatency, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
+import { esc, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
+import { isMultiTenantActive } from "./nodera-ui.js";
+
+function isNoderaCustomer(userId, env = {}) {
+  return isMultiTenantActive(env) && !isOwner(userId, env);
+}
 
 const QUICK_PROMPTS = {
   summary:
@@ -31,23 +37,33 @@ const QUICK_PROMPTS = {
     "Проанализируй последние заявки на дистрибуцию из базы CXRNER MUSIC: какие статусы преобладают, есть ли релизы без UPC или на модерации, и на что обратить внимание A&R-менеджеру."
 };
 
+const NODERA_QUICK_PROMPTS = {
+  ideas:
+    "Предложи 5 сильных идей публикаций для моего Telegram-канала с учётом профиля и аудитории проекта: заголовок, угол подачи и формат (разбор, кейс, опрос, пост-инструкция).",
+  promo:
+    "Предложи 3 реалистичные механики органического роста и вовлечения для моего Telegram-канала без лишней воды и без выдуманной статистики.",
+  summary:
+    "Сделай краткий план работы с контентом и вовлечением аудитории моего проекта на ближайшую неделю: 3 приоритетных шага."
+};
+
 export function buildAiHomeView(userId, env = {}) {
   const settings = getSettings(env);
   const session = getSession(userId);
   const aiReady = Boolean(env.GEMINI_API_KEY || env.OPENROUTER_API_KEY);
   const hint = consumeSectionHint(userId, "ai", env);
+  const nodera = isNoderaCustomer(userId, env);
 
   return {
     text: renderScreen({
-      title: "AI Assistant",
-      subtitle: "Умный помощник по управлению лейблом",
+      title: nodera ? "NODERA · AI Assistant" : "AI Assistant",
+      subtitle: nodera ? "Персональный AI-ассистент вашего проекта" : "Умный помощник по управлению лейблом",
       hint,
       sections: [
         renderCard([
           renderKeyValues([
             ["AI-помощник", aiReady ? "работает" : "требует настройки"],
             ["Память диалога", settings.enableHistory ? `включена (${session.chatHistory.length}/12)` : "выключена"],
-            ["Контекст базы", settings.enableDbContext ? "подключён" : "выключен"]
+            [nodera ? "Профиль и память" : "Контекст базы", nodera ? "изолированы" : settings.enableDbContext ? "подключён" : "выключен"]
           ])
         ])
       ],
@@ -55,7 +71,8 @@ export function buildAiHomeView(userId, env = {}) {
     }),
     replyMarkup: aiAssistantKeyboard({
       hasHistory: session.chatHistory.length > 0,
-      isAdminUser: isAdmin(userId, env)
+      isAdminUser: isAdmin(userId, env),
+      isNoderaTenant: nodera
     })
   };
 }
@@ -73,34 +90,54 @@ async function executeQuickAiPrompt({ prompt, userId, chatId, messageId, env }) 
     return;
   }
 
+  const nodera = isNoderaCustomer(userId, env);
+  const brandLabel = nodera ? "NODERA AI" : "CXRNER AI";
+  const brandIcon = nodera ? "🟢" : "🟣";
+
   await editMessageText(
     env,
     chatId,
     messageId,
-    "⚡ <b>CXRNER AI</b> · Анализирую контекст и формирую ответ…",
+    `⚡ <b>${brandLabel}</b> · Анализирую контекст и формирую ответ…`,
     { parseMode: "HTML" }
   );
   await sendChatAction(env, chatId, "typing");
 
-  const answer = await generateReply(prompt, env, { userId });
+  let answer = "";
+  if (nodera) {
+    const ctx = await resolveWorkspaceContext(env, { id: userId });
+    if (ctx?.workspace) {
+      const res = await generateWorkspaceAiReply(ctx, prompt, env);
+      answer = res.reply;
+    } else {
+      answer = await generateReply(prompt, env, { userId });
+    }
+  } else {
+    answer = await generateReply(prompt, env, { userId });
+  }
+
   const settings = getSettings(env);
   if (settings.enableHistory) {
     appendChatTurn(userId, "user", prompt);
     appendChatTurn(userId, "model", answer);
-    await persistOwnerChatTurnToD1(userId, env, {
-      userText: prompt,
-      modelText: answer,
-      modelUsed: settings.activeModel
-    });
+    if (!nodera) {
+      await persistOwnerChatTurnToD1(userId, env, {
+        userText: prompt,
+        modelText: answer,
+        modelUsed: settings.activeModel
+      });
+    }
   }
 
-  await editMessageText(env, chatId, messageId, `🟣 <b>CXRNER AI</b>\n\n${esc(answer)}`, {
+  await editMessageText(env, chatId, messageId, `${brandIcon} <b>${brandLabel}</b>\n\n${esc(answer)}`, {
     parseMode: "HTML",
     replyMarkup: aiReplyKeyboard()
   });
 }
 
 export async function handleAiCallback({ queryId, userId, chatId, messageId, data, env }) {
+  const nodera = isNoderaCustomer(userId, env);
+
   if (data === "ai:home") {
     clearActiveFlow(userId);
     navigateTo(userId, "ai:home");
@@ -112,18 +149,27 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
 
   if (data === "ai:prompt") {
     setActiveFlow(userId, { type: "ai_chat" });
-    await answerCallbackQuery(env, queryId, "Жду твой вопрос");
+    await answerCallbackQuery(env, queryId, "Жду ваш вопрос");
+    const examples = nodera
+      ? [
+          "• <i>«Придумай 5 тем для постов в мой Telegram-канал»</i>",
+          "• <i>«Напиши короткий анонс нового продукта без воды»</i>",
+          "• <i>«Как поднять вовлечённость и реакции в канале?»</i>"
+        ]
+      : [
+          "• <i>«Разбери статус последних заявок и релизов»</i>",
+          "• <i>«Составь план промо пятничного фонк-релиза»</i>",
+          "• <i>«Посчитай выплату артисту 70/30 с 84 500 ₽ и напиши отчёт»</i>"
+        ];
     await editMessageText(
       env,
       chatId,
       messageId,
       [
         renderHeader("Новый запрос к AI", "Режим диалога с памятью контекста"),
-        "Отправь задачу или вопрос обычным сообщением:",
+        "Отправьте задачу или вопрос обычным сообщением:",
         "",
-        "• <i>«Разбери статус последних заявок и релизов»</i>",
-        "• <i>«Составь план промо пятничного фонк-релиза»</i>",
-        "• <i>«Посчитай выплату артисту 70/30 с 84 500 ₽ и напиши отчёт»</i>"
+        ...examples
       ].join("\n"),
       { replyMarkup: inlineKeyboard([navRow("ai:home")]) }
     );
@@ -134,7 +180,9 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
     const settings = getSettings(env);
     const nextDb = !settings.enableDbContext;
     updateSettings({ enableDbContext: nextDb });
-    await syncOwnerSettingsToD1(userId, env, { enableDbContext: nextDb });
+    if (!nodera) {
+      await syncOwnerSettingsToD1(userId, env, { enableDbContext: nextDb });
+    }
     await answerCallbackQuery(
       env,
       queryId,
@@ -147,7 +195,9 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
 
   if (data === "ai:clear") {
     clearChatHistory(userId);
-    await clearOwnerChatHistoryInD1(userId, env);
+    if (!nodera) {
+      await clearOwnerChatHistoryInD1(userId, env);
+    }
     recordEvent("ai_memory_clear", "Cleared conversation history", userId);
     await answerCallbackQuery(env, queryId, "🧹 Память диалога очищена");
     const view = buildAiHomeView(userId, env);
@@ -164,10 +214,12 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
       [
         renderHeader("Архитектура AI Assistant", "Как работает память и защита данных"),
         renderCard([
-          "▫️ <b>Разделение слоёв:</b> системные правила лейбла, контекст пользователя и выборочные срезы БД изолированы.",
-          "▫️ <b>Экономия и скорость:</b> в модель передаются только релевантные запросу записи, а не вся база.",
-          "▫️ <b>Защита от инъекций:</b> все поля заявок оборачиваются в защитный контейнер.",
-          "▫️ <b>Надёжность:</b> при перегрузке основной модели срабатывает автоматический переход на резервную Flash-модель."
+          nodera
+            ? "▫️ <b>Изоляция воркспейса:</b> профиль проекта, память AI и история доступны только внутри вашего рабочего пространства."
+            : "▫️ <b>Разделение слоёв:</b> системные правила лейбла, контекст пользователя и выборочные срезы БД изолированы.",
+          "▫️ <b>Экономия и скорость:</b> в модель передаются только релевантные запросу данные.",
+          "▫️ <b>Точность:</b> факты проекта отделены от предположений, модель не выдумывает статистику.",
+          "▫️ <b>Надёжность:</b> при перегрузке основной модели срабатывает автоматический резервный переход."
         ])
       ].join("\n"),
       { replyMarkup: inlineKeyboard([navRow("ai:home")]) }
@@ -194,11 +246,12 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
 
   if (data.startsWith("ai:quick:")) {
     const key = data.slice("ai:quick:".length);
-    const prompt = QUICK_PROMPTS[key];
+    const prompt = nodera ? NODERA_QUICK_PROMPTS[key] || NODERA_QUICK_PROMPTS.ideas : QUICK_PROMPTS[key];
     if (!prompt) {
       await answerCallbackQuery(env, queryId, "Сценарий не найден");
       return;
     }
+    getSession(userId).lastPrompt = prompt;
     await answerCallbackQuery(env, queryId, "Запускаю AI-сценарий…");
     await executeQuickAiPrompt({ prompt, userId, chatId, messageId, env });
   }
