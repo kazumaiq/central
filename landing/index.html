@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NODERA — AI Operating System for Communities</title>
+    <meta
+      name="description"
+      content="NODERA объединяет AI-ассистента с памятью, контент-студию, точечный inline-редактор, управление Telegram-каналами, аудит и автоматизацию в одной системе. 3 дня бесплатно."
+    />
+    <meta name="theme-color" content="#080A09" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="NODERA — AI Operating System for Communities" />
+    <meta
+      property="og:description"
+      content="Один AI-ассистент. Вся система управления Telegram-каналом, контентом, аналитикой и задачами. 3 дня бесплатно."
+    />
+    <meta property="og:image" content="./assets/nodera-liquid-chrome.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preload" as="image" href="./assets/nodera-liquid-chrome.jpg" />
+
+    <!-- Fonts: Manrope (Cyrillic editorial grotesque) + Space Grotesk (display accents) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="./styles/tokens.css" />
+    <link rel="stylesheet" href="./styles/base.css" />
+    <link rel="stylesheet" href="./styles/sections.css" />
+  </head>
+  <body>
+    <a class="sr-only" href="#main">Перейти к содержимому</a>
+
+    <!-- 1. Fixed Minimalist Header -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="NODERA — на главную">
+          <svg class="brand__mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="16" fill="#0D1210" />
+            <path d="M18 46V18H25.5L39.5 36.2V18H46V46H38.8L24.5 27.4V46H18Z" fill="#00D6B0" />
+            <circle cx="46" cy="18" r="3.5" fill="#F4F7F5" />
+          </svg>
+          <span>NODERA</span>
+        </a>
+
+        <nav class="nav-desktop" aria-label="Основная навигация">
+          <a href="#architecture">Система</a>
+          <a href="#features">Возможности</a>
+          <a href="#demo">Демо AI</a>
+          <a href="#editor">Редактор</a>
+          <a href="#pricing">Доступ</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <div class="header-actions">
+          <a
+            class="btn btn--primary btn--sm header-cta"
+            href="https://t.me/cxrner_central_bot?start=nodera_web"
+            data-cta
+            data-cta-location="header"
+            data-cta-label="Попробовать бесплатно"
+          >
+            Попробовать бесплатно
+          </a>
+          <button
+            type="button"
+            class="menu-toggle"
+            id="menu-toggle"
+            aria-expanded="false"
+            aria-controls="mobile-drawer"
+            aria-label="Открыть меню"
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3 6H17M3 10H17M3 14H17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+      <a class="mobile-link" href="#architecture">Система</a>
+      <a class="mobile-link" href="#features">Возможности</a>
+      <a class="mobile-link" href="#demo">Демо AI</a>
+      <a class="mobile-link" href="#editor">Редактор</a>
+      <a class="mobile-link" href="#pricing">Доступ</a>
+      <a class="mobile-link" href="#faq">FAQ</a>
+      <a
+        class="btn btn--primary"
+        href="https://t.me/cxrner_central_bot?start=nodera_web"
+        data-cta
+        data-cta-location="mobile_drawer"
+        data-cta-label="Попробовать бесплатно"
+      >
+        Попробовать бесплатно
+      </a>
+    </div>
+
+    <main id="main">
+      <!-- 2. Hero Section -->
+      <section class="hero" id="top">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">THE NEXT GENERATION OF COMMUNITY MANAGEMENT</p>
+            <h1>
+              Ваше сообщество.<br />
+              Новый уровень <span class="accent-word">интеллекта.</span>
+            </h1>
+            <p class="lead">
+              NODERA объединяет AI, контент, аналитику и автоматизацию в одном интеллектуальном пространстве.
+              Один ассистент. Вся система управления.
+            </p>
+            <div class="hero-actions">
+              <a
+                class="btn btn--primary"
+                href="https://t.me/cxrner_central_bot?start=nodera_web"
+                data-cta
+                data-cta-location="hero"
+                data-cta-label="Попробовать бесплатно"
+              >
+                Попробовать бесплатно
+              </a>
+              <a class="btn btn--secondary" href="#architecture">Исследовать возможности</a>
+            </div>
+            <p class="hero-micro">3 дня бесплатно · Мгновенный AI-аудит канала на старте · Запуск за пару минут</p>
+          </div>
+
+          <div class="chrome-stage" aria-label="Интерактивная 3D-композиция NODERA Liquid Chrome">
+            <canvas class="chrome-stage__canvas" id="hero-chrome-canvas" aria-hidden="true"></canvas>
+            <img
+              class="chrome-stage__fallback"
+              src="./assets/nodera-liquid-chrome.jpg"
+              alt="Абстрактная скульптура из жидкого изумрудного хрома NODERA"
+              width="1024"
+              height="1024"
+              decoding="async"
+              fetchpriority="high"
+            />
+            <div class="chrome-stage__caption">
+              <span>NODERA OS · LIQUID INTELLIGENCE</span>
+              <strong>LIVE SYSTEM</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Product Introduction / Interactive System Architecture -->
+      <section class="section section--elevated" id="architecture">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">ARCHITECTURE · ONE CONNECTED SYSTEM</p>
+            <h2>Не ещё один AI-бот.<br />Целая система для вашего сообщества.</h2>
+            <p class="lead">
+              Вместо десятка разрозненных чатов и таблиц — изолированное рабочее пространство на Cloudflare D1,
+              где каждый модуль знает контекст вашего проекта.
+            </p>
+          </div>
+
+          <div class="arch-layout" data-reveal>
+            <div class="arch-core" role="tabpanel" aria-live="polite">
+              <div>
+                <div class="arch-core__code" id="arch-core-code">MODULE 01 · NODERA CORE</div>
+                <h3 class="arch-core__title" id="arch-core-title">AI Assistant</h3>
+                <p class="arch-core__desc" id="arch-core-desc"></p>
+              </div>
+              <div class="arch-core__meta">
+                <span class="meta-tag" id="arch-core-role">Изолированный интеллект</span>
+                <span class="meta-tag">Multi-Tenant D1 Isolation</span>
+                <span class="meta-tag">Telegram-native UX</span>
+              </div>
+            </div>
+
+            <div class="arch-nodes" id="arch-nodes" role="tablist" aria-label="Модули системы NODERA"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Features — 6 Editorial Visual Scenes -->
+      <section class="section" id="features">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">CAPABILITIES · BUILT FOR REAL WORKFLOWS</p>
+            <h2>Шесть модулей, которые работают как единый контур.</h2>
+            <p class="lead">
+              Только реально работающие инструменты текущей версии NODERA — от первого аудита канала до
+              контролируемой публикации и личных задач.
+            </p>
+          </div>
+
+          <div class="scenes-list" id="feature-scenes"></div>
+        </div>
+      </section>
+
+      <!-- 5. Interactive AI Personalization Demo -->
+      <section class="section section--elevated" id="demo">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">ADAPTIVE INTELLIGENCE · INTERACTIVE DEMO</p>
+            <h2>Покажи NODERA, чем ты занимаешься.</h2>
+            <p class="lead">
+              Выберите тип проекта — посмотрите, как система подстраивает профиль, стиль текста и набор
+              инструментов под вашу нишу.
+            </p>
+          </div>
+
+          <div class="pill-tabs" id="ai-demo-tabs" role="tablist" aria-label="Тип проекта"></div>
+          <div class="demo-board" id="ai-demo-board" role="tabpanel" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- 6. Inline Editor PATCH Demonstration -->
+      <section class="section" id="editor">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">INLINE TEXT EDITOR · PATCH, NOT REWRITE</p>
+            <h2>Точечная редактура без потери фактов и ссылок.</h2>
+            <p class="lead">
+              Нажмите на команду ниже: NODERA изменяет только указанный абзац, показывает сравнение «Было / Стало»
+              и защищает даты, имена и URL кодом.
+            </p>
+          </div>
+
+          <div class="patch-layout" data-reveal>
+            <div class="patch-controls" id="patch-controls" role="group" aria-label="Команды редактуры"></div>
+            <div class="patch-stage" id="patch-stage" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. How It Works -->
+      <section class="section section--elevated" id="how-it-works">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">ONBOARDING · FIRST RESULT IN MINUTES</p>
+            <h2>От запуска бота до первого результата — 4 шага.</h2>
+            <p class="lead">
+              Никаких сложных интеграций и настройки серверов. Всё работает прямо внутри Telegram.
+            </p>
+          </div>
+
+          <div class="steps-grid" id="steps-grid"></div>
+        </div>
+      </section>
+
+      <!-- 8. Pricing -->
+      <section class="section" id="pricing">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">TRANSPARENT ACCESS</p>
+            <h2>Начни управлять умнее.</h2>
+            <p class="lead">
+              Один понятный тариф со всеми модулями системы и 3-дневным бесплатным пилотом без привязки карты.
+            </p>
+          </div>
+
+          <div class="pricing-card" data-reveal>
+            <div>
+              <p class="eyebrow">NODERA ACCESS</p>
+              <h3>Полный доступ ко всем модулям</h3>
+              <div class="pricing-price">
+                <strong>999 ₽</strong>
+                <span>/ 90 дней</span>
+              </div>
+              <p class="lead">3 дня бесплатно · Без скрытых автосписаний</p>
+              <div class="hero-actions" style="margin-top: 24px">
+                <a
+                  class="btn btn--primary"
+                  href="https://t.me/cxrner_central_bot?start=nodera_web"
+                  data-cta
+                  data-cta-location="pricing"
+                  data-cta-label="Попробовать 3 дня бесплатно"
+                >
+                  Попробовать 3 дня бесплатно
+                </a>
+                <a
+                  class="btn btn--secondary"
+                  href="https://t.me/kazumaiq"
+                  data-owner-link
+                >
+                  Связаться с @kazumaiq
+                </a>
+              </div>
+              <p class="pricing-note">
+                Оформление и продление доступа после пилота проходят вручную через владельца платформы (@kazumaiq)
+                по заявке из бота — вы всегда контролируете оплату сами.
+              </p>
+            </div>
+
+            <ul class="pricing-list">
+              <li>Изолированное рабочее пространство на Cloudflare D1</li>
+              <li>AI Assistant с постоянной памятью и проверкой фактов</li>
+              <li>Content Studio (16 форматов) и Inline Editor (PATCH)</li>
+              <li>Мгновенный AI-аудит публичного канала за 15 секунд</li>
+              <li>Раздельные тестовый и основной Telegram-каналы</li>
+              <li>Контент-календарь, Growth Engine и Design Studio</li>
+              <li>Автопилот черновиков по расписанию (с подтверждением)</li>
+              <li>Личный органайзер: проекты, задачи, заметки и планы</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- 9. FAQ -->
+      <section class="section section--elevated" id="faq">
+        <div class="container">
+          <div class="section-head" data-reveal>
+            <p class="eyebrow">QUESTIONS &amp; ANSWERS</p>
+            <h2>Частые вопросы о NODERA.</h2>
+          </div>
+
+          <div class="faq-list" id="faq-list" data-reveal></div>
+        </div>
+      </section>
+
+      <!-- 10. Final CTA -->
+      <section class="final-cta">
+        <div class="container">
+          <div class="final-cta__box" data-reveal>
+            <div class="final-cta__content">
+              <p class="eyebrow">READY WHEN YOU ARE</p>
+              <h2>Ваше сообщество может больше.</h2>
+              <p class="lead">
+                Запустите NODERA в Telegram, проведите бесплатный AI-аудит своего канала и протестируйте всю
+                систему в деле за 3 дня без обязательств.
+              </p>
+              <div class="hero-actions">
+                <a
+                  class="btn btn--primary"
+                  href="https://t.me/cxrner_central_bot?start=nodera_web"
+                  data-cta
+                  data-cta-location="final_cta"
+                  data-cta-label="Запустить NODERA в Telegram"
+                >
+                  Запустить NODERA в Telegram
+                </a>
+              </div>
+              <p class="hero-micro">3 дня бесплатно · Без карты · Мгновенный старт</p>
+            </div>
+
+            <div class="final-cta__visual" aria-hidden="true">
+              <canvas class="chrome-stage__canvas" id="cta-chrome-canvas"></canvas>
+              <img
+                class="chrome-stage__fallback"
+                src="./assets/nodera-liquid-chrome.jpg"
+                alt=""
+                width="1024"
+                height="1024"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>© 2026 NODERA · AI Operating System for Communities</div>
+        <div>
+          Поддержка и подключение:
+          <a href="https://t.me/kazumaiq" data-owner-link style="color: var(--accent)">@kazumaiq</a>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

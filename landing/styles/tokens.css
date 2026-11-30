@@ -1,0 +1,40 @@
+/* NODERA Design System — Liquid Intelligence Tokens */
+:root {
+  --bg: #080a09;
+  --bg-elevated: #101513;
+  --bg-surface: #131a17;
+  --bg-glass: rgba(16, 21, 19, 0.72);
+  --border-subtle: rgba(244, 247, 245, 0.08);
+  --border-strong: rgba(244, 247, 245, 0.16);
+
+  --accent: #00d6b0;
+  --accent-mid: #008f75;
+  --accent-deep: #004c3f;
+  --accent-soft: rgba(0, 214, 176, 0.1);
+
+  --text-primary: #f4f7f5;
+  --text-secondary: #929d99;
+  --text-muted: #65716d;
+  --text-on-accent: #051410;
+
+  --danger: #f06565;
+  --danger-soft: rgba(240, 101, 101, 0.12);
+
+  --font-sans: "Manrope", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Space Grotesk", "Manrope", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+
+  --container: 1240px;
+  --gutter: clamp(18px, 4vw, 48px);
+  --section-py: clamp(72px, 10vw, 144px);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 220ms;
+  --dur-mid: 480ms;
+  --dur-slow: 820ms;
+}
