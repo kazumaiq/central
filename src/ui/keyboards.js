@@ -90,29 +90,54 @@ export function contentStudioKeyboard() {
     [btn("🔗 Создать пост по ссылке", "cs:link")],
     [btn("🔥 Пятничный дроп", "cs:friday"), btn("🎤 Промо артиста", "cs:new:artist_intro")],
     [btn("📅 Контент-календарь", "cal:home"), btn("📚 Все 16 форматов", "cs:formats:0")],
-    [btn("📝 Черновики", "cs:drafts"), btn("📢 История публикаций", "cs:history")],
+    [btn("📡 Каналы публикации", "cs:channels"), btn("📝 Черновики", "cs:drafts")],
+    [btn("📢 История публикаций", "cs:history")],
     navRow("nav:back")
   ]);
 }
 
-export function contentPreviewKeyboard(draftId, { isOwnerUser = false } = {}) {
+export function contentPreviewKeyboard(
+  draftId,
+  { isOwnerUser = false, targetChannel = null } = {}
+) {
   const rows = [
-    [btn("✏️ Изменить текст", `cs:edt:${draftId}`), btn("🎨 Дизайн", `cs:dsn:${draftId}`)],
-    [btn("🔄 Другой вариант", `cs:reg:${draftId}`), btn("🔗 Изменить ссылку", `cs:lnk:${draftId}`)],
-    [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("📋 Копировать", `cs:cpy:${draftId}`)]
+    [btn("✏️ Редактировать", `cs:edt:${draftId}`), btn("🔄 Перегенерировать", `cs:reg:${draftId}`)],
+    [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("🖼 Изображение", `cs:img:${draftId}`)],
+    [btn("🎨 Дизайн", `cs:dsn:${draftId}`), btn("🔗 Ссылка", `cs:lnk:${draftId}`), btn("📋 Копия", `cs:cpy:${draftId}`)],
+    [btn("📡 Выбрать канал", `cs:ch:sel:${draftId}`)]
   ];
+
   if (isOwnerUser) {
-    rows.push([btn("✅ Опубликовать", `cs:pub:ask:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]);
-  } else {
-    rows.push([btn("❌ Отменить", `cs:del:${draftId}`)]);
+    rows.push([btn("🧪 Отправить в тестовый канал", `cs:pub:ask:test:${draftId}`)]);
+    rows.push([btn("🚀 Опубликовать в основной канал", `cs:pub:ask:main:${draftId}`)]);
+    if (targetChannel && targetChannel.id !== "main" && targetChannel.id !== "test") {
+      rows.push([
+        btn(
+          `${targetChannel.type === "test" ? "🧪" : "📣"} Опубликовать: ${targetChannel.title.slice(0, 18)}`,
+          `cs:pub:ask:${targetChannel.id}:${draftId}`
+        )
+      ]);
+    }
   }
+
+  rows.push([btn("❌ Отменить", `cs:del:${draftId}`)]);
   rows.push([btn("📝 Контент и публикации", "cs:home"), btn("🏠 Главное меню", "nav:home")]);
   return inlineKeyboard(rows);
 }
 
-export function contentPublishConfirmKeyboard(draftId) {
+export function contentPublishConfirmKeyboard(
+  draftId,
+  channelKey = "main",
+  { channelType = "main" } = {}
+) {
+  const confirmLabel =
+    channelType === "test"
+      ? "🧪 Подтвердить отправку в ТЕСТОВЫЙ канал"
+      : "🚀 Подтвердить публикацию в ОСНОВНОЙ канал";
+
   return inlineKeyboard([
-    [btn("🚀 Подтвердить публикацию", `cs:pub:ok:${draftId}`)],
+    [btn(confirmLabel, `cs:pub:ok:${channelKey}:${draftId}`)],
+    [btn("📡 Выбрать другой канал", `cs:ch:sel:${draftId}`)],
     [btn("⬅️ Назад к превью", `cs:prv:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]
   ]);
 }
@@ -183,7 +208,7 @@ export function settingsKeyboard(settings = {}, { isOwnerUser = false } = {}) {
 
   if (isOwnerUser) {
     rows.push([
-      btn("📡 Канал публикации", "set:mut:channel"),
+      btn("📡 Управление каналами", "own:ch"),
       btn("👑 Owner Panel", "own:home")
     ]);
   }
@@ -214,6 +239,7 @@ export function ownerPanelKeyboard() {
   return inlineKeyboard([
     [btn("🖥 System Overview", "own:sys"), btn("🧠 AI Management", "own:ai")],
     [btn("🗄 Database Management", "own:db"), btn("🤖 Bot Management", "own:bot")],
+    [btn("📡 Управление каналами", "own:ch")],
     navRow("nav:back")
   ]);
 }

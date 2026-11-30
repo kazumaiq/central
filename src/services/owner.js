@@ -16,6 +16,11 @@ import {
 } from "../db/supabase.js";
 import { isOwner } from "../security/access.js";
 import {
+  buildOwnerChannelDetailView,
+  buildOwnerChannelsHomeView,
+  handleOwnerChannelCallback
+} from "./channels.js";
+import {
   clearActiveFlow,
   getSettings,
   getSystemState,
@@ -291,6 +296,10 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
   if (!isOwner(userId, env)) {
     await answerCallbackQuery(env, queryId, "⛔ Доступ только для владельца.", true);
     return;
+  }
+
+  if (data === "own:ch" || data.startsWith("own:ch:")) {
+    return handleOwnerChannelCallback({ queryId, userId, chatId, messageId, data, env });
   }
 
   if (data === "own:home") {
@@ -727,6 +736,10 @@ handleOwnerCallback.renderScreen = async (screenName, userId, env) => {
   if (screenName === "own:ai") return buildAiManagementView(userId, env);
   if (screenName === "own:db") return buildDatabaseManagementView(userId, env);
   if (screenName === "own:bot") return buildBotManagementView(userId, env);
+  if (screenName === "own:ch") return buildOwnerChannelsHomeView(userId, env);
+  if (screenName.startsWith("own:ch:v:")) {
+    return buildOwnerChannelDetailView(userId, env, screenName.slice("own:ch:v:".length));
+  }
   return buildOwnerHomeView(userId, env);
 };
 

@@ -62,6 +62,8 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
     data.startsWith("own:") ||
     data.startsWith("pw:") ||
     data.startsWith("cs:pub:") ||
+    data.startsWith("cs:ch:def:") ||
+    data.startsWith("cs:ch:prom:") ||
     data.startsWith("set:mut:")
   ) {
     if (!isOwner(userId, env)) {

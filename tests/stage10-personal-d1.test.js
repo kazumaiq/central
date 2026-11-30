@@ -17,7 +17,8 @@ test("Stage 10 D1 Migrations: All 3 SQL migrations apply cleanly with 11 tables,
     assert.deepEqual(appliedMigrations, [
       "0001_init_personal_core_tables.sql",
       "0002_init_personal_ai_and_system_tables.sql",
-      "0003_personal_indexes_and_owner_seed.sql"
+      "0003_personal_indexes_and_owner_seed.sql",
+      "0004_publishing_channels_and_history.sql"
     ]);
 
     const env = { OWNER_TELEGRAM_ID: "881379104", PERSONAL_DB: d1 };
@@ -28,14 +29,14 @@ test("Stage 10 D1 Migrations: All 3 SQL migrations apply cleanly with 11 tables,
     assert.equal(health.reachable, true);
     assert.equal(health.schemaReady, true);
     assert.deepEqual(health.missingTables, []);
-    assert.equal(health.tableStats.length, 11);
-    assert.equal(PERSONAL_D1_TABLES.length, 11);
+    assert.equal(health.tableStats.length, 13);
+    assert.equal(PERSONAL_D1_TABLES.length, 13);
 
     // Verify all 12 composite/FK indexes exist in sqlite_master
     const idxRes = await d1
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_personal_%' ORDER BY name ASC`)
       .all();
-    assert.equal(idxRes.results.length, 12);
+    assert.equal(idxRes.results.length, 14);
 
     // Verify default owner profile seed from 0003 migration
     const seededProfile = await svc.getProfile();

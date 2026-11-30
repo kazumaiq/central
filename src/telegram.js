@@ -28,6 +28,7 @@ import {
   registerCallbackPrefix,
   renderScreenByName
 } from "./telegram/callbacks.js";
+import { handleOwnerChannelAddFlow, handleOwnerChannelSetIdFlow } from "./services/channels.js";
 import { handleOwnerCallback, handleOwnerContextFlow } from "./services/owner.js";
 import { handleAiCallback } from "./services/ai-assistant.js";
 import {
@@ -86,6 +87,12 @@ registerCallbackPrefix("gr:", handleGrowthCallback);
 registerCallbackPrefix("cal:", handleCalendarCallback);
 registerFlowHandler("growth_custom", (ctx) =>
   handleGrowthCustomFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("owner_channel_setid", (ctx) =>
+  handleOwnerChannelSetIdFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("owner_channel_add", (ctx) =>
+  handleOwnerChannelAddFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("owner_ai_context", (ctx) =>
   handleOwnerContextFlow({ ...ctx, sendMessageFn: sendMessage })
@@ -181,6 +188,16 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
       `✅ Канал публикации сохранён: <code>${esc(detectedId)}</code> (${esc(forwardedChat.title || "Канал")})`,
       { replyMarkup: inlineKeyboard([navRow("set:home")]) }
     );
+    return;
+  }
+
+  if (
+    (activeFlow?.type === "owner_channel_setid" || activeFlow?.type === "owner_channel_add") &&
+    forwardedChat?.id &&
+    isOwner(userId, env)
+  ) {
+    const fn = activeFlow.type === "owner_channel_setid" ? handleOwnerChannelSetIdFlow : handleOwnerChannelAddFlow;
+    await fn({ userId, chatId, text: "", forwardedChat, flow: activeFlow, env, sendMessageFn: sendMessage });
     return;
   }
 

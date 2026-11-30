@@ -237,3 +237,118 @@ export async function ensureWebhookSupportsCallbacks(env, origin) {
     return false;
   }
 }
+
+const botIdentityCache = new Map();
+
+export async function getBotIdentity(env) {
+  const tokenKey = String(env?.TELEGRAM_BOT_TOKEN || "").slice(0, 16);
+  if (tokenKey && botIdentityCache.has(tokenKey)) {
+    return botIdentityCache.get(tokenKey);
+  }
+  const res = await telegramRequest(env, "getMe", {}, 5000);
+  if (res?.result?.id && tokenKey) {
+    botIdentityCache.set(tokenKey, res.result);
+  }
+  return res?.result || null;
+}
+
+export async function getChatInfo(env, chatId) {
+  const res = await telegramRequest(env, "getChat", { chat_id: chatId }, 6000);
+  return res?.result || null;
+}
+
+export async function getChatMemberInfo(env, chatId, userId) {
+  const res = await telegramRequest(
+    env,
+    "getChatMember",
+    { chat_id: chatId, user_id: userId },
+    6000
+  );
+  return res?.result || null;
+}
+
+export function formatTelegramChannelError(error) {
+  const raw = String(error?.telegramDescription || error?.message || "Неизвестная ошибка Telegram API");
+  const lower = raw.toLowerCase();
+
+  if (lower.includes("chat not found")) {
+    return "Канал не найден (проверь правильность @username или числового ID -100... и убедись, что бот добавлен в канал).";
+  }
+  if (lower.includes("bot was kicked") || lower.includes("forbidden: bot is not a member")) {
+    return "Бот исключён или не состоит в этом канале. Добавь бота в администраторы канала.";
+  }
+  if (
+    lower.includes("need administrator rights") ||
+    lower.includes("not enough rights") ||
+    lower.includes("chat_write_forbidden") ||
+    lower.includes("have no rights to send")
+  ) {
+    return "У бота нет прав на публикацию постов в этом канале. Выдай право «Публикация сообщений» в настройках администраторов канала.";
+  }
+  if (lower.includes("photo_invalid_dimensions") || lower.includes("wrong file identifier") || lower.includes("failed to get http url content")) {
+    return "Telegram не смог загрузить изображение обложки. Попробуй отправить картинку файлом/фото или заменить URL обложки.";
+  }
+  return raw;
+}
+
+/**
+ * Silently verifies (without posting anything!) that the target channel exists
+ * and the bot has posting access in it before attempting publication.
+ */
+export async function verifyBotChannelAccess(env, chatId) {
+  if (!chatId || !String(chatId).trim()) {
+    return {
+      ok: false,
+      status: "unconfigured",
+      reason: "Не задан Telegram chat_id канала (@username или -100...)."
+    };
+  }
+
+  try {
+    const chat = await getChatInfo(env, chatId);
+    let canPost = true;
+    let memberStatus = "administrator";
+
+    try {
+      const me = await getBotIdentity(env);
+      if (me?.id) {
+        const member = await getChatMemberInfo(env, chatId, me.id);
+        if (member?.status) {
+          memberStatus = member.status;
+          if (["left", "kicked", "restricted", "member"].includes(member.status)) {
+            canPost = false;
+          } else if (member.status === "administrator" && member.can_post_messages === false) {
+            canPost = false;
+          }
+        }
+      }
+    } catch {
+      // If getMe/getChatMember is unavailable in minimal mock environments, rely on getChat success
+    }
+
+    if (!canPost) {
+      return {
+        ok: false,
+        status: "error",
+        chatTitle: chat?.title || "",
+        memberStatus,
+        reason: "Бот найден в канале, но у него нет прав администратора на публикацию сообщений."
+      };
+    }
+
+    return {
+      ok: true,
+      status: "connected",
+      chatTitle: chat?.title || "",
+      username: chat?.username ? `@${chat.username}` : "",
+      memberStatus,
+      reason: ""
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: "error",
+      reason: formatTelegramChannelError(err)
+    };
+  }
+}

@@ -221,7 +221,7 @@ export async function handleGrowthCallback({ queryId, userId, chatId, messageId,
     const kind = data === "gr:opt:pin" ? "pin" : "welcome";
     const draft = createOptimizationDraft(userId, kind);
     await answerCallbackQuery(env, queryId, "Черновик создан! Проверь перед публикацией");
-    const view = buildDraftPreviewScreen(draft, userId, env);
+    const view = await buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -335,7 +335,7 @@ export async function handleGrowthCallback({ queryId, userId, chatId, messageId,
         photoFileId: "",
         status: "draft"
       });
-      const view = buildDraftPreviewScreen(draft, userId, env);
+      const view = await buildDraftPreviewScreen(draft, userId, env);
       await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
       return;
     }

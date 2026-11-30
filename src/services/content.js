@@ -1,5 +1,18 @@
 import { buildBrandVoiceSystemPrompt, CONTENT_FORMATS } from "../ai/brand-voice.js";
 import { generateReply } from "../ai/gemini.js";
+import {
+  channelBadgeIcon,
+  evaluateChannelReadiness,
+  formatConnectionStatus,
+  getChannelByKey,
+  getDefaultChannel,
+  getUnifiedPublishHistory,
+  hasDraftBeenSentToChannel,
+  listChannels,
+  recordChannelPublicationEvent,
+  setDefaultChannelConfig,
+  upsertChannelConfig
+} from "./channels.js";
 import { fetchUnifiedReleases } from "./cxrner.js";
 import {
   analyzeMusicLink,
@@ -17,14 +30,10 @@ import {
   deleteDraft,
   getDraft,
   getSession,
-  getSettings,
-  getSystemState,
   listDraftsForUser,
-  listPublishedPosts,
   navigateTo,
   recordEvent,
   recordGeneration,
-  recordPublishedPost,
   saveDraft,
   setActiveFlow
 } from "../state/store.js";
@@ -32,9 +41,11 @@ import {
   answerCallbackQuery,
   buildPublishedPostUrl,
   editMessageText,
+  formatTelegramChannelError,
   sendChatAction,
   sendMessage,
-  sendPhoto
+  sendPhoto,
+  verifyBotChannelAccess
 } from "../telegram/api.js";
 import {
   btn,
@@ -45,7 +56,7 @@ import {
   navRow,
   urlBtn
 } from "../ui/keyboards.js";
-import { esc, renderCard, renderHeader } from "../ui/theme.js";
+import { esc, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
 import { generateShortId, stripHtml, truncate } from "../utils/format.js";
 
 // Backward-compatible alias + full 16 formats registry
@@ -175,21 +186,27 @@ export async function generateStructuredPost({
   return parsed;
 }
 
-export function buildContentHomeView(userId) {
+export async function buildContentHomeView(userId, env = {}) {
   const drafts = listDraftsForUser(userId);
-  const published = listPublishedPosts();
+  const [published, channels, defChannel] = await Promise.all([
+    getUnifiedPublishHistory(env, userId, 20),
+    listChannels(env, userId),
+    getDefaultChannel(env, userId)
+  ]);
   const basket = getSession(userId).fridayDropBasket || [];
+  const mainCh = channels.find((c) => c.id === "main");
+  const testCh = channels.find((c) => c.id === "test");
 
   return {
     text: [
-      renderHeader("Контент и публикации", "AI Content Studio · @cxrnermusic"),
+      renderHeader("Контент и публикации", `AI Content Studio · По умолчанию: ${defChannel?.title || "CXRNER MUSIC"}`),
       renderCard([
-        "▫️ <b>Пост по ссылке:</b> отправь ссылку Spotify, Яндекс, VK, SoundCloud, YouTube, Apple или Deezer прямо в чат или через кнопку ниже",
-        `▫️ <b>Пятничный дроп:</b> в корзине подборки <b>${basket.length}</b> трек(ов)`,
-        `▫️ <b>Черновики:</b> ${drafts.length} · <b>Опубликовано за сессию:</b> ${published.length}`,
-        "▫️ <b>16 форматов</b> в фирменном Brand Voice CXRNER MUSIC"
+        `📡 <b>Основной канал:</b> ${esc(mainCh?.title || "CXRNER MUSIC")} (${esc(mainCh?.chatId || "не задан")}) — ${esc(formatConnectionStatus(mainCh))}`,
+        `🧪 <b>Тестовый канал:</b> ${esc(testCh?.title || "CXRNER TEST")} (${esc(testCh?.chatId || "не подключён")}) — ${esc(formatConnectionStatus(testCh))}`,
+        `🔥 <b>Пятничный дроп:</b> в подборке <b>${basket.length}</b> трек(ов)`,
+        `📝 <b>Черновики:</b> ${drafts.length} · <b>Опубликовано:</b> ${published.length}`
       ]),
-      "Выбери действие или просто пришли ссылку на релиз:"
+      "Отправь ссылку на релиз прямо в чат или выбери инструмент студии:"
     ].join("\n"),
     replyMarkup: contentStudioKeyboard()
   };
@@ -258,27 +275,137 @@ export function buildFridayDropBasketView(userId) {
   };
 }
 
-export function buildDraftPreviewScreen(draft, userId, env = {}) {
+export async function resolveDraftTargetChannel(draft, userId, env = {}) {
+  if (draft?.targetChannelKey) {
+    const chosen = await getChannelByKey(env, draft.targetChannelKey, userId);
+    if (chosen) return chosen;
+  }
+  return getDefaultChannel(env, userId);
+}
+
+export async function buildChannelSelectionView(userId, env = {}, draftId = null, banner = "") {
+  const channels = await listChannels(env, userId);
+  const draft = draftId ? getDraft(draftId) : null;
+  const currentTarget = draft
+    ? await resolveDraftTargetChannel(draft, userId, env)
+    : await getDefaultChannel(env, userId);
+  const owner = isOwner(userId, env);
+
+  const lines = channels.map((ch) => {
+    const activeMark = currentTarget?.id === ch.id ? " 🟣 <b>[ВЫБРАН]</b>" : "";
+    const labelPrefix =
+      ch.id === "main"
+        ? "📡 Основной канал"
+        : ch.id === "test"
+          ? "🧪 Тестовый канал"
+          : `${channelBadgeIcon(ch)} Доп. канал`;
+    const readiness = evaluateChannelReadiness(ch);
+    return [
+      `${labelPrefix} <b>${esc(ch.title)}</b>${activeMark}`,
+      `   ▫️ Chat ID: <code>${esc(ch.chatId || "не подключён")}</code>`,
+      `   ▫️ Статус: ${readiness.ready ? esc(formatConnectionStatus(ch)) : `🔴 Заблокирован — ${esc(readiness.reason)}`}`
+    ].join("\n");
+  });
+
+  const rows = [];
+  const mainCh = channels.find((c) => c.id === "main");
+  const testCh = channels.find((c) => c.id === "test");
+
+  if (mainCh) {
+    const mark = currentTarget?.id === "main" ? "✅ " : "";
+    rows.push([
+      btn(
+        `${mark}📡 Основной канал ${mainCh.title}`,
+        draft ? `cs:ch:pick:main:${draft.id}` : "cs:ch:def:main"
+      )
+    ]);
+  }
+  if (testCh) {
+    const mark = currentTarget?.id === "test" ? "✅ " : "";
+    rows.push([
+      btn(
+        `${mark}🧪 Тестовый канал ${testCh.title}`,
+        draft ? `cs:ch:pick:test:${draft.id}` : "cs:ch:def:test"
+      )
+    ]);
+  }
+
+  for (const extra of channels.filter((c) => c.id !== "main" && c.id !== "test")) {
+    const mark = currentTarget?.id === extra.id ? "✅ " : "";
+    rows.push([
+      btn(
+        `${mark}${channelBadgeIcon(extra)} ${truncate(extra.title, 26)}`,
+        draft ? `cs:ch:pick:${extra.id}:${draft.id}` : `cs:ch:def:${extra.id}`
+      )
+    ]);
+  }
+
+  if (owner) {
+    rows.push([btn("⚙️ Управление каналами (Owner Panel)", "own:ch")]);
+  }
+
+  if (draft) {
+    if (owner && currentTarget && evaluateChannelReadiness(currentTarget).ready) {
+      rows.push([
+        btn(
+          `${channelBadgeIcon(currentTarget)} Перейти к подтверждению (${truncate(currentTarget.title, 16)})`,
+          `cs:pub:ask:${currentTarget.id}:${draft.id}`
+        )
+      ]);
+    }
+    rows.push([btn("⬅️ Назад к превью поста", `cs:prv:${draft.id}`)]);
+  } else {
+    rows.push(navRow("cs:home"));
+  }
+
+  return {
+    text: [
+      renderHeader(
+        "📡 Выбор канала публикации",
+        draft ? "Content Studio · Маршрут для текущего поста" : "Content Studio · Активные каналы лейбла"
+      ),
+      ...(banner ? [banner] : []),
+      renderCard(lines),
+      "Если канал не подключён или выключен, публикация в него автоматически блокируется."
+    ].join("\n"),
+    replyMarkup: inlineKeyboard(rows)
+  };
+}
+
+export async function buildDraftPreviewScreen(draft, userId, env = {}) {
   const tpl = POST_TEMPLATES[draft.templateKey] || CONTENT_FORMATS.release;
   const owner = isOwner(userId, env);
   const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
+  const targetChannel = await resolveDraftTargetChannel(draft, userId, env);
+
+  const statusBadge =
+    draft.status === "published"
+      ? "🟢 Опубликовано в основной"
+      : draft.status === "tested"
+        ? "🧪 Проверено в тестовом"
+        : "🟡 Черновик (ждёт подтверждения)";
 
   const metaBadges = [
-    draft.status === "published" ? "🟢 Опубликовано" : "🟡 Черновик (ждёт подтверждения)",
+    statusBadge,
     hasMedia ? "🖼 С обложкой" : "📝 Текстовый пост",
     ...(draft.platform ? [`🎵 ${draft.platform}`] : [])
   ].join(" · ");
+
+  const channelLine = targetChannel
+    ? `${channelBadgeIcon(targetChannel)} <b>Активный канал:</b> ${esc(targetChannel.title)} (<code>${esc(targetChannel.chatId || "не задан")}</code>)${draft.channelLocked ? " 🔒" : ""}`
+    : "📡 <b>Активный канал:</b> не выбран";
 
   return {
     text: [
       renderHeader(`Предпросмотр · ${tpl.title}`, metaBadges),
       draft.text,
       "━━━━━━━━━━━━━━━━━━━━",
+      channelLine,
       hasMedia
-        ? "<i>🖼 Обложка прикреплена и будет опубликована вместе с постом (нажми «👁 Предпросмотр» для проверки фото-поста).</i>"
-        : "<i>Управляй текстом, заголовками, обложкой и ссылкой кнопками ниже:</i>"
+        ? "<i>🖼 Обложка прикреплена (нажми «👁 Предпросмотр» для проверки реального фото-поста или «🖼 Изображение» для замены).</i>"
+        : "<i>Отредактируй текст, прикрепи обложку или выбери канал отправки кнопками ниже:</i>"
     ].join("\n"),
-    replyMarkup: contentPreviewKeyboard(draft.id, { isOwnerUser: owner })
+    replyMarkup: contentPreviewKeyboard(draft.id, { isOwnerUser: owner, targetChannel })
   };
 }
 
@@ -450,7 +577,7 @@ export async function handleIncomingMusicLinks({
     });
 
     clearActiveFlow(userId);
-    const view = buildDraftPreviewScreen(draft, userId, env);
+    const view = await buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
       replyMarkup: view.replyMarkup
     });
@@ -527,10 +654,24 @@ export async function handleIncomingMusicLinks({
   clearActiveFlow(userId);
   recordEvent("content_link_post", `${meta.platform}: ${meta.artist || ""} ${meta.title || ""}`.trim(), userId);
 
-  const view = buildDraftPreviewScreen(draft, userId, env);
+  const view = await buildDraftPreviewScreen(draft, userId, env);
   await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
     replyMarkup: view.replyMarkup
   });
+}
+
+function parseChannelAndDraftId(rawSuffix = "") {
+  const parts = String(rawSuffix || "").split(":");
+  if (parts.length >= 2) {
+    return {
+      explicitChannelKey: parts[0],
+      draftId: parts.slice(1).join(":")
+    };
+  }
+  return {
+    explicitChannelKey: null,
+    draftId: parts[0] || ""
+  };
 }
 
 export async function handleContentCallback({ queryId, userId, chatId, messageId, data, env }) {
@@ -538,9 +679,144 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     clearActiveFlow(userId);
     navigateTo(userId, "cs:home");
     await answerCallbackQuery(env, queryId);
-    const view = buildContentHomeView(userId);
+    const view = await buildContentHomeView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
+  }
+
+  // Content Studio Channel Selection Screen (standalone & per-draft)
+  if (data === "cs:channels") {
+    clearActiveFlow(userId);
+    navigateTo(userId, "cs:channels");
+    await answerCallbackQuery(env, queryId);
+    const view = await buildChannelSelectionView(userId, env, null);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:ch:def:")) {
+    if (!isOwner(userId, env)) {
+      await answerCallbackQuery(env, queryId, "⛔ Смена канала по умолчанию доступна только владельцу.", true);
+      return;
+    }
+    const chKey = data.slice("cs:ch:def:".length);
+    const target = await getChannelByKey(env, chKey, userId);
+    const readiness = evaluateChannelReadiness(target);
+    if (!readiness.ready) {
+      await answerCallbackQuery(env, queryId, "⛔ Канал не подключён", true);
+      const blockedView = await buildChannelSelectionView(
+        userId,
+        env,
+        null,
+        renderCard([
+          `⛔ <b>Нельзя выбрать «${esc(target?.title || chKey)}» по умолчанию:</b>`,
+          esc(readiness.reason)
+        ])
+      );
+      await editMessageText(env, chatId, messageId, blockedView.text, { replyMarkup: blockedView.replyMarkup });
+      return;
+    }
+
+    await setDefaultChannelConfig(env, userId, chKey);
+    await answerCallbackQuery(env, queryId, `⭐ По умолчанию: ${target.title}`);
+    const view = await buildChannelSelectionView(
+      userId,
+      env,
+      null,
+      renderCard([`🟢 Активный канал по умолчанию переключён на <b>${esc(target.title)}</b> (<code>${esc(target.chatId)}</code>).`])
+    );
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:ch:sel:")) {
+    const draftId = data.slice("cs:ch:sel:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    await answerCallbackQuery(env, queryId, "Выбор канала публикации");
+    const view = await buildChannelSelectionView(userId, env, draft.id);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:ch:pick:")) {
+    const { explicitChannelKey, draftId } = parseChannelAndDraftId(data.slice("cs:ch:pick:".length));
+    const draft = getDraft(draftId);
+    if (!draft || !explicitChannelKey) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+
+    const channel = await getChannelByKey(env, explicitChannelKey, userId);
+    const readiness = evaluateChannelReadiness(channel);
+    if (!readiness.ready) {
+      await answerCallbackQuery(env, queryId, "⛔ Канал не подключён", true);
+      const view = await buildChannelSelectionView(
+        userId,
+        env,
+        draft.id,
+        renderCard([
+          `⛔ <b>Публикация в «${esc(channel?.title || explicitChannelKey)}» заблокирована:</b>`,
+          esc(readiness.reason),
+          ...(isOwner(userId, env) ? ["Нажми <b>⚙️ Управление каналами</b> ниже, чтобы указать chat_id и включить канал."] : [])
+        ])
+      );
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+
+    const updated = saveDraft({
+      ...draft,
+      targetChannelKey: channel.id,
+      channelLocked: true,
+      pendingConfirmChannelKey: null,
+      pendingConfirmChatId: null
+    });
+    await answerCallbackQuery(env, queryId, `Выбран канал: ${channel.title}`);
+    const view = await buildChannelSelectionView(
+      userId,
+      env,
+      updated.id,
+      renderCard([
+        `✅ <b>Для этого поста выбран канал:</b> ${channelBadgeIcon(channel)} <b>${esc(channel.title)}</b> (<code>${esc(channel.chatId)}</code>)`,
+        "Случайная отправка в другой канал заблокирована."
+      ])
+    );
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  // Promote from Test channel to Main channel after verifying test post
+  if (data.startsWith("cs:ch:prom:")) {
+    if (!isOwner(userId, env)) {
+      await answerCallbackQuery(env, queryId, "⛔ Только владелец может публиковать посты.", true);
+      return;
+    }
+    const draftId = data.slice("cs:ch:prom:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    saveDraft({
+      ...draft,
+      targetChannelKey: "main",
+      channelLocked: true,
+      pendingConfirmChannelKey: null,
+      pendingConfirmChatId: null
+    });
+    // Delegate directly into main confirmation gate
+    return handleContentCallback({
+      queryId,
+      userId,
+      chatId,
+      messageId,
+      data: `cs:pub:ask:main:${draft.id}`,
+      env
+    });
   }
 
   if (data === "cs:link") {
@@ -630,7 +906,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     getSession(userId).fridayDropBasket = [];
     clearActiveFlow(userId);
 
-    const view = buildDraftPreviewScreen(draft, userId, env);
+    const view = await buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -666,21 +942,22 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
   }
 
   if (data === "cs:history") {
-    const history = listPublishedPosts().slice(0, 8);
+    const history = await getUnifiedPublishHistory(env, userId, 10);
     const lines =
       history.length > 0
-        ? history.map(
-            (p, idx) =>
-              `<b>${idx + 1}.</b> <code>${esc(p.publishedAt.slice(0, 16).replace("T", " "))}</code> — ${esc(truncate(stripHtml(p.text).replace(/\s+/g, " "), 55))}${p.postUrl ? `\n   🔗 <a href="${esc(p.postUrl)}">Открыть пост</a>` : ""}`
-          )
-        : ["В текущей сессии публикаций через бота ещё не было."];
+        ? history.map((p, idx) => {
+            const chIcon = p.channelType === "test" ? "🧪" : "📡";
+            const chLabel = p.channelTitle || p.channelId || "Канал";
+            return `<b>${idx + 1}.</b> <code>${esc(String(p.publishedAt || "").slice(0, 16).replace("T", " "))}</code> · ${chIcon} <b>${esc(chLabel)}</b>\n   ${esc(truncate(stripHtml(p.text || "").replace(/\s+/g, " "), 52))}${p.postUrl ? ` · <a href="${esc(p.postUrl)}">Открыть пост</a>` : ""}`;
+          })
+        : ["Публикаций через Content Studio пока не зафиксировано."];
 
     await answerCallbackQuery(env, queryId);
     await editMessageText(
       env,
       chatId,
       messageId,
-      [renderHeader("История публикаций", `Отправлено в канал: ${history.length}`), renderCard(lines)].join("\n"),
+      [renderHeader("История публикаций", `Записей в журнале: ${history.length}`), renderCard(lines)].join("\n"),
       { replyMarkup: inlineKeyboard([navRow("cs:home")]) }
     );
     return;
@@ -778,7 +1055,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       status: "draft"
     });
 
-    const view = buildDraftPreviewScreen(draft, userId, env);
+    const view = await buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -788,22 +1065,26 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     const draft = getDraft(draftId);
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик устарел или удалён", true);
-      const view = buildContentHomeView(userId);
+      const view = await buildContentHomeView(userId, env);
       await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
       return;
     }
     clearActiveFlow(userId);
+    const targetChannel = await resolveDraftTargetChannel(draft, userId, env);
     const media = draft.photoFileId || draft.coverUrl;
     if (media) {
       await answerCallbackQuery(env, queryId, "Отправляю превью с обложкой…");
       await sendPhoto(env, chatId, media, draft.text, {
-        replyMarkup: contentPreviewKeyboard(draft.id, { isOwnerUser: isOwner(userId, env) })
+        replyMarkup: contentPreviewKeyboard(draft.id, {
+          isOwnerUser: isOwner(userId, env),
+          targetChannel
+        })
       });
       return;
     }
 
     await answerCallbackQuery(env, queryId, "Предпросмотр");
-    const view = buildDraftPreviewScreen(draft, userId, env);
+    const view = await buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -832,7 +1113,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
     const updated = applyHeadlineChoice(draft, idx);
     await answerCallbackQuery(env, queryId, `Выбран заголовок #${idx + 1}`);
-    const view = buildDraftPreviewScreen(updated, userId, env);
+    const view = await buildDraftPreviewScreen(updated, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -845,16 +1126,24 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
     setActiveFlow(userId, { type: "content_image", draftId });
+    const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
     await answerCallbackQuery(env, queryId, "Отправь фото или ссылку");
     await editMessageText(
       env,
       chatId,
       messageId,
       [
-        renderHeader("🖼 Обложка публикации", "Content Studio"),
+        renderHeader("🖼 Изображение публикации", "Content Studio · Замена обложки"),
+        `Текущий статус: ${hasMedia ? "🟢 Обложка прикреплена" : "⚪ Без обложки"}`,
+        "",
         "Отправь прямо сюда <b>картинку/фотографию</b> (сжатым фото Telegram) ИЛИ прямую <code>https://...</code> ссылку на обложку:"
       ].join("\n"),
-      { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
+      {
+        replyMarkup: inlineKeyboard([
+          ...(hasMedia ? [[btn("🗑 Убрать текущую обложку", `cs:imgrm:${draft.id}`)]] : []),
+          [btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+        ])
+      }
     );
     return;
   }
@@ -868,7 +1157,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
     const updated = saveDraft({ ...draft, coverUrl: "", photoFileId: "" });
     await answerCallbackQuery(env, queryId, "Обложка убрана");
-    const view = buildDraftPreviewScreen(updated, userId, env);
+    const view = await buildDraftPreviewScreen(updated, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -911,7 +1200,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       chatId,
       messageId,
       [
-        renderHeader("✏️ Изменить текст", "Content Studio"),
+        renderHeader("✏️ Редактировать текст", "Content Studio"),
         "1️⃣ <b>Правка через AI:</b> напиши, что поменять (например: <i>«сделай короче, усиль акцент на дарк-звук»</i>).",
         "2️⃣ <b>Свой готовый текст:</b> начни сообщение со знака <code>=</code> и вставь полный текст поста."
       ].join("\n"),
@@ -950,9 +1239,11 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       ...draft,
       headlines: generated.headlines,
       text: generated.postHtml,
-      status: "draft"
+      status: "draft",
+      pendingConfirmChannelKey: null,
+      pendingConfirmChatId: null
     });
-    const view = buildDraftPreviewScreen(updated, userId, env);
+    const view = await buildDraftPreviewScreen(updated, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -979,26 +1270,113 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     deleteDraft(draftId);
     clearActiveFlow(userId);
     await answerCallbackQuery(env, queryId, "❌ Публикация отменена");
-    const view = buildContentHomeView(userId);
+    const view = await buildContentHomeView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
 
-  // Step 1 of Publish: Mandatory Owner Confirmation Gate
+  // Step 1 of Publish: Mandatory Owner Confirmation Gate + Channel Lock & Readiness Checks
   if (data.startsWith("cs:pub:ask:")) {
     if (!isOwner(userId, env)) {
       await answerCallbackQuery(env, queryId, "⛔ Публикация разрешена только владельцу.", true);
       return;
     }
-    const draftId = data.slice("cs:pub:ask:".length);
+
+    const { explicitChannelKey, draftId } = parseChannelAndDraftId(data.slice("cs:pub:ask:".length));
     const draft = getDraft(draftId);
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
     }
 
-    const channelId = getSettings(env).channelId;
+    const activeSelected = await resolveDraftTargetChannel(draft, userId, env);
+    const requestedChannel = explicitChannelKey
+      ? await getChannelByKey(env, explicitChannelKey, userId)
+      : activeSelected;
+
+    // Cross-Channel Mismatch Guard:
+    // If Owner explicitly selected/locked a channel in "📡 Выбрать канал" (e.g. test),
+    // block direct clicks on the opposite channel button (e.g. main) until explicitly switched!
+    if (
+      draft.channelLocked &&
+      explicitChannelKey &&
+      draft.targetChannelKey &&
+      draft.targetChannelKey !== explicitChannelKey
+    ) {
+      const lockedCh = await getChannelByKey(env, draft.targetChannelKey, userId);
+      await answerCallbackQuery(
+        env,
+        queryId,
+        `⛔ Выбран канал «${lockedCh?.title || draft.targetChannelKey}»!`,
+        true
+      );
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        [
+          renderHeader("⛔ Защита от публикации не в тот канал", "Safety Gate · Content Studio"),
+          `Для этого поста в меню выбора канала закреплён контур <b>${esc(lockedCh?.title || draft.targetChannelKey)}</b> (<code>${esc(lockedCh?.chatId || "")}</code>), а нажата отправка в <b>${esc(requestedChannel?.title || explicitChannelKey)}</b>.`,
+          "",
+          "Публикация заблокирована, чтобы исключить случайное попадание тестового поста в основной канал (и наоборот). Переключи целевой канал явно:"
+        ].join("\n"),
+        {
+          replyMarkup: inlineKeyboard([
+            [btn("📡 Переключить в «Выбрать канал»", `cs:ch:sel:${draft.id}`)],
+            [btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+          ])
+        }
+      );
+      return;
+    }
+
+    // Channel Readiness Check (connected + enabled + valid chat_id)
+    const readiness = evaluateChannelReadiness(requestedChannel);
+    if (!readiness.ready) {
+      await answerCallbackQuery(env, queryId, "⛔ Канал не подключён", true);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        [
+          renderHeader("⛔ Канал недоступен для публикации", requestedChannel?.title || "Канал"),
+          `🔴 ${esc(readiness.reason)}`,
+          "",
+          "Настрой <code>chat_id</code> канала в Панели владельца или выбери другой подключённый канал:"
+        ].join("\n"),
+        {
+          replyMarkup: inlineKeyboard([
+            ...(requestedChannel ? [[btn("⚙️ Подключить этот канал", `own:ch:id:${requestedChannel.id}`)]] : []),
+            [btn("📡 Выбрать другой канал", `cs:ch:sel:${draft.id}`)],
+            [btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+          ])
+        }
+      );
+      return;
+    }
+
+    // Duplicate send check per (draft, channel)
+    if (await hasDraftBeenSentToChannel(env, userId, draft.id, requestedChannel.id)) {
+      await answerCallbackQuery(
+        env,
+        queryId,
+        `✅ Этот пост уже отправлен в «${requestedChannel.title}»`,
+        true
+      );
+      return;
+    }
+
+    // Lock pending confirmation strictly to this exact channel & chatId
+    saveDraft({
+      ...draft,
+      targetChannelKey: requestedChannel.id,
+      pendingConfirmChannelKey: requestedChannel.id,
+      pendingConfirmChatId: requestedChannel.chatId
+    });
+
     const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
+    const contourLabel =
+      requestedChannel.type === "test" ? "🧪 ТЕСТОВЫЙ КАНАЛ" : "🚀 ОСНОВНОЙ КАНАЛ";
 
     await answerCallbackQuery(env, queryId, "Подтверди публикацию");
     await editMessageText(
@@ -1006,34 +1384,85 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       chatId,
       messageId,
       [
-        renderHeader("Подтверждение публикации", `Канал: ${channelId} · ${hasMedia ? "Фото + HTML" : "HTML"}`),
-        "⚠️ <b>Проверь финальную версию перед отправкой в канал:</b>",
+        renderHeader(
+          "Подтверждение публикации",
+          `${contourLabel} · ${requestedChannel.title} (${requestedChannel.chatId})`
+        ),
+        renderCard([
+          renderKeyValues([
+            ["Контур", contourLabel],
+            ["Название канала", `<b>${esc(requestedChannel.title)}</b>`],
+            ["Telegram chat_id", `<code>${esc(requestedChannel.chatId)}</code>`],
+            ["Формат медиа", hasMedia ? "🖼 Обложка + HTML-текст" : "📝 HTML-текст"]
+          ])
+        ]),
+        "⚠️ <b>Проверь финальную версию перед отправкой:</b>",
         "",
         draft.text,
         "━━━━━━━━━━━━━━━━━━━━",
-        `Отправить эту публикацию в <b>${esc(channelId)}</b>?`
+        `Подтверждаешь отправку поста в <b>${esc(requestedChannel.title)}</b> (<code>${esc(requestedChannel.chatId)}</code>)?`
       ].join("\n"),
-      { replyMarkup: contentPublishConfirmKeyboard(draft.id) }
+      {
+        replyMarkup: contentPublishConfirmKeyboard(draft.id, requestedChannel.id, {
+          channelType: requestedChannel.type
+        })
+      }
     );
     return;
   }
 
-  // Step 2 of Publish: Confirmed Owner Execution + Live Post URL Report
+  // Step 2 of Publish: Confirmed Owner Execution + Pre-Send Bot Access Check + Post URL Report
   if (data.startsWith("cs:pub:ok:")) {
     if (!isOwner(userId, env)) {
       await answerCallbackQuery(env, queryId, "⛔ Только владелец может публиковать посты.", true);
       return;
     }
 
-    const draftId = data.slice("cs:pub:ok:".length);
+    const { explicitChannelKey, draftId } = parseChannelAndDraftId(data.slice("cs:pub:ok:".length));
     const draft = getDraft(draftId);
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
     }
 
-    if (draft.status === "published" || !consumeIdempotencyKey(`publish:${draft.id}`)) {
-      await answerCallbackQuery(env, queryId, "✅ Этот пост уже опубликован", true);
+    const resolvedKey = explicitChannelKey || draft.pendingConfirmChannelKey || draft.targetChannelKey || "main";
+    const targetChannel = await getChannelByKey(env, resolvedKey, userId);
+
+    // Strict Anti-Bypass & Cross-Channel Mismatch Guard:
+    // Publication MUST match the exact channel & chat_id shown on the Confirmation Gate!
+    if (
+      !targetChannel ||
+      !draft.pendingConfirmChannelKey ||
+      draft.pendingConfirmChannelKey !== targetChannel.id ||
+      (draft.channelLocked && draft.targetChannelKey && draft.targetChannelKey !== targetChannel.id) ||
+      (draft.pendingConfirmChatId && draft.pendingConfirmChatId !== targetChannel.chatId)
+    ) {
+      await answerCallbackQuery(
+        env,
+        queryId,
+        "⛔ Требуется явное подтверждение для выбранного канала!",
+        true
+      );
+      const view = await buildDraftPreviewScreen(draft, userId, env);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+
+    const readiness = evaluateChannelReadiness(targetChannel);
+    if (!readiness.ready) {
+      await answerCallbackQuery(env, queryId, "⛔ Канал не подключён или выключен", true);
+      return;
+    }
+
+    // Duplicate send guard (both persistent D1/store history and idempotency lock)
+    const alreadySent = await hasDraftBeenSentToChannel(env, userId, draft.id, targetChannel.id);
+    if (alreadySent || !consumeIdempotencyKey(`publish:${draft.id}:${targetChannel.id}`)) {
+      await answerCallbackQuery(
+        env,
+        queryId,
+        `✅ Этот пост уже отправлен в «${targetChannel.title}»`,
+        true
+      );
       return;
     }
 
@@ -1043,76 +1472,149 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
 
-    const channelId = getSettings(env).channelId;
-    const media = draft.photoFileId || draft.coverUrl;
-
-    try {
-      const sendRes = media
-        ? await sendPhoto(env, channelId, media, draft.text, {
-            parseMode: "HTML",
-            disablePreview: false
-          })
-        : await sendMessage(env, channelId, draft.text, {
-            parseMode: "HTML",
-            disablePreview: false
-          });
-
-      const postUrl = buildPublishedPostUrl(channelId, sendRes);
-      saveDraft({ ...draft, status: "published", postUrl, publishedAt: new Date().toISOString() });
-      getSystemState().metrics.publishedPosts += 1;
-      recordPublishedPost({
-        draftId: draft.id,
-        templateKey: draft.templateKey,
-        channelId,
-        postUrl,
-        text: draft.text
+    // Pre-flight check: verify bot availability & admin posting rights in target channel BEFORE sending!
+    const preflight = await verifyBotChannelAccess(env, targetChannel.chatId);
+    if (!preflight.ok) {
+      await upsertChannelConfig(env, userId, {
+        id: targetChannel.id,
+        connectionStatus: "error",
+        lastError: preflight.reason
       });
-      recordEvent("channel_publish", `Published ${draft.templateKey} -> ${postUrl || channelId}`, userId);
-
-      const resultButtons = [];
-      if (postUrl) {
-        resultButtons.push([urlBtn("↗️ Открыть опубликованный пост", postUrl)]);
-      }
-      resultButtons.push([
-        btn("📝 Новый пост", "cs:home"),
-        btn("📊 Аналитика", "an:home")
-      ]);
-      resultButtons.push([btn("🏠 Главное меню", "nav:home")]);
-
-      await answerCallbackQuery(env, queryId, "🚀 Опубликовано в канал!");
+      await answerCallbackQuery(env, queryId, "⛔ Бот не имеет доступа к каналу", true);
       await editMessageText(
         env,
         chatId,
         messageId,
         [
-          renderHeader("✅ Пост опубликован!", `Канал: ${channelId}`),
+          renderHeader("Ошибка доступа к каналу", `${targetChannel.title} (${targetChannel.chatId})`),
+          `🔴 <b>Отправка остановлена до публикации:</b> ${esc(preflight.reason)}`,
+          "",
+          `Добавь бота в администраторы канала <b>${esc(targetChannel.title)}</b> с правом публикации сообщений и повтори попытку.`
+        ].join("\n"),
+        {
+          replyMarkup: inlineKeyboard([
+            [btn("🔍 Проверить подключение", `own:ch:chk:${targetChannel.id}`)],
+            [btn("📡 Выбрать другой канал", `cs:ch:sel:${draft.id}`)],
+            [btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+          ])
+        }
+      );
+      return;
+    }
+
+    const channelChatId = targetChannel.chatId;
+    const media = draft.photoFileId || draft.coverUrl;
+
+    try {
+      const sendRes = media
+        ? await sendPhoto(env, channelChatId, media, draft.text, {
+            parseMode: "HTML",
+            disablePreview: false
+          })
+        : await sendMessage(env, channelChatId, draft.text, {
+            parseMode: "HTML",
+            disablePreview: false
+          });
+
+      const postUrl = buildPublishedPostUrl(channelChatId, sendRes);
+      const sentMsgId = sendRes?.result?.message_id || "";
+      const isTestChannel = targetChannel.type === "test";
+
+      await upsertChannelConfig(env, userId, {
+        id: targetChannel.id,
+        connectionStatus: "connected",
+        lastError: ""
+      });
+
+      saveDraft({
+        ...draft,
+        status: isTestChannel ? "tested" : "published",
+        postUrl: postUrl || draft.postUrl || null,
+        publishedAt: new Date().toISOString(),
+        pendingConfirmChannelKey: null,
+        pendingConfirmChatId: null
+      });
+
+      await recordChannelPublicationEvent(env, userId, {
+        draftId: draft.id,
+        channel: targetChannel,
+        formatKey: draft.templateKey,
+        postUrl: postUrl || "",
+        messageId: sentMsgId,
+        hasMedia: Boolean(media),
+        text: draft.text
+      });
+
+      recordEvent(
+        isTestChannel ? "channel_publish_test" : "channel_publish_main",
+        `Published ${draft.templateKey} -> ${targetChannel.title} (${postUrl || channelChatId})`,
+        userId
+      );
+
+      const resultButtons = [];
+      if (postUrl) {
+        resultButtons.push([urlBtn("↗️ Открыть пост в канале", postUrl)]);
+      }
+      if (isTestChannel) {
+        resultButtons.push([
+          btn("🚀 Опубликовать в основной канал CXRNER MUSIC", `cs:ch:prom:${draft.id}`)
+        ]);
+        resultButtons.push([btn("✏️ Доработать черновик", `cs:prv:${draft.id}`)]);
+      }
+      resultButtons.push([
+        btn("📝 Новый пост", "cs:home"),
+        btn("📢 История", "cs:history")
+      ]);
+      resultButtons.push([btn("🏠 Главное меню", "nav:home")]);
+
+      await answerCallbackQuery(
+        env,
+        queryId,
+        isTestChannel ? "🧪 Отправлено в тестовый канал!" : "🚀 Опубликовано в основной канал!"
+      );
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        [
+          renderHeader(
+            isTestChannel ? "🧪 Отправлено в тестовый канал!" : "✅ Пост опубликован!",
+            `${targetChannel.title} · ${channelChatId}`
+          ),
           postUrl
             ? `🔗 <b>Ссылка на пост:</b> <a href="${esc(postUrl)}">${esc(postUrl)}</a>`
-            : `Канал: <code>${esc(channelId)}</code>`,
+            : `Канал: <code>${esc(channelChatId)}</code>`,
           "",
           renderCard([
+            `▫️ Контур: ${isTestChannel ? "Тестовый (проверка перед релизом)" : "Основной паблик лейбла"}`,
+            `▫️ Канал: <b>${esc(targetChannel.title)}</b> (<code>${esc(channelChatId)}</code>)`,
             `▫️ Формат: ${esc((POST_TEMPLATES[draft.templateKey] || CONTENT_FORMATS.release).title)}`,
             `▫️ Медиа: ${media ? "С обложкой" : "Текст"}`,
-            "▫️ Совет директора по маркетингу: закрепи первый комментарий с вопросом к слушателям для разгона реакций."
+            isTestChannel
+              ? "▫️ <i>Проверь вёрстку в тестовом канале. Если всё отлично — нажми кнопку ниже для публикации в основной канал с подтверждением.</i>"
+              : "▫️ Совет директора по маркетингу: закрепи первый комментарий с вопросом к слушателям для разгона реакций."
           ])
         ].join("\n"),
         { replyMarkup: inlineKeyboard(resultButtons) }
       );
     } catch (err) {
+      const readableErr = formatTelegramChannelError(err);
       await answerCallbackQuery(env, queryId, "Ошибка отправки в канал", true);
       await editMessageText(
         env,
         chatId,
         messageId,
         [
-          renderHeader("Ошибка публикации", `Канал: ${channelId}`),
-          `🔴 Не удалось опубликовать в <code>${esc(channelId)}</code>: <code>${esc(truncate(err?.message, 160))}</code>`,
+          renderHeader("Ошибка публикации", `${targetChannel.title} (${channelChatId})`),
+          `🔴 Не удалось отправить пост в <code>${esc(channelChatId)}</code>:`,
+          `<code>${esc(truncate(readableErr, 220))}</code>`,
           "",
-          "Убедись, что бот добавлен в администраторы канала <b>@cxrnermusic</b> с правом публикации сообщений."
+          `Проверь права администратора бота в канале <b>${esc(targetChannel.title)}</b>.`
         ].join("\n"),
         {
           replyMarkup: inlineKeyboard([
-            [btn("📡 Изменить канал", "set:mut:channel")],
+            [btn("⚙️ Управление каналами", `own:ch:v:${targetChannel.id}`)],
+            [btn("📡 Выбрать другой канал", `cs:ch:sel:${draft.id}`)],
             [btn("⬅️ Вернуться к превью", `cs:prv:${draft.id}`)]
           ])
         }
@@ -1121,9 +1623,10 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
   }
 }
 
-handleContentCallback.renderScreen = async (screenName, userId) => {
+handleContentCallback.renderScreen = async (screenName, userId, env) => {
   if (screenName === "cs:friday") return buildFridayDropBasketView(userId);
-  return buildContentHomeView(userId);
+  if (screenName === "cs:channels") return buildChannelSelectionView(userId, env, null);
+  return buildContentHomeView(userId, env);
 };
 
 export async function handleContentBriefFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
@@ -1179,7 +1682,7 @@ export async function handleContentBriefFlow({ userId, chatId, text, flow, env, 
     status: "draft"
   });
 
-  const view = buildDraftPreviewScreen(draft, userId, env);
+  const view = await buildDraftPreviewScreen(draft, userId, env);
   await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
     replyMarkup: view.replyMarkup
   });
@@ -1226,7 +1729,7 @@ export async function handleContentMissingMetaFlow({ userId, chatId, text, flow,
     status: "draft"
   });
 
-  const view = buildDraftPreviewScreen(draft, userId, env);
+  const view = await buildDraftPreviewScreen(draft, userId, env);
   await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
     replyMarkup: view.replyMarkup
   });
@@ -1248,8 +1751,14 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
       await sendMessageFn(env, chatId, "⚠️ Текст после знака = пустой.");
       return;
     }
-    const updated = saveDraft({ ...draft, text: manualText, status: "draft" });
-    const view = buildDraftPreviewScreen(updated, userId, env);
+    const updated = saveDraft({
+      ...draft,
+      text: manualText,
+      status: "draft",
+      pendingConfirmChannelKey: null,
+      pendingConfirmChatId: null
+    });
+    const view = await buildDraftPreviewScreen(updated, userId, env);
     await sendMessageFn(env, chatId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -1276,9 +1785,11 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
     ...draft,
     headlines: generated.headlines.length ? generated.headlines : draft.headlines,
     text: generated.postHtml,
-    status: "draft"
+    status: "draft",
+    pendingConfirmChannelKey: null,
+    pendingConfirmChatId: null
   });
-  const view = buildDraftPreviewScreen(updated, userId, env);
+  const view = await buildDraftPreviewScreen(updated, userId, env);
   await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
     replyMarkup: view.replyMarkup
   });
@@ -1312,8 +1823,15 @@ export async function handleContentLinkEditFlow({ userId, chatId, text, flow, en
     nextText = `${nextText}\n\n🔗 <a href="${newUrl}">Слушать на всех площадках</a>`;
   }
 
-  const updated = saveDraft({ ...draft, primaryUrl: newUrl, text: nextText, status: "draft" });
-  const view = buildDraftPreviewScreen(updated, userId, env);
+  const updated = saveDraft({
+    ...draft,
+    primaryUrl: newUrl,
+    text: nextText,
+    status: "draft",
+    pendingConfirmChannelKey: null,
+    pendingConfirmChatId: null
+  });
+  const view = await buildDraftPreviewScreen(updated, userId, env);
   await sendMessageFn(env, chatId, `✅ Ссылка обновлена.\n\n${view.text}`, {
     replyMarkup: view.replyMarkup
   });
@@ -1329,8 +1847,15 @@ export async function handleContentImageFlow({ userId, chatId, text, photoFileId
 
   if (photoFileId) {
     clearActiveFlow(userId);
-    const updated = saveDraft({ ...draft, photoFileId, coverUrl: "", status: "draft" });
-    const view = buildDraftPreviewScreen(updated, userId, env);
+    const updated = saveDraft({
+      ...draft,
+      photoFileId,
+      coverUrl: "",
+      status: "draft",
+      pendingConfirmChannelKey: null,
+      pendingConfirmChatId: null
+    });
+    const view = await buildDraftPreviewScreen(updated, userId, env);
     await sendMessageFn(env, chatId, `🖼 Обложка прикреплена к публикации!\n\n${view.text}`, {
       replyMarkup: view.replyMarkup
     });
@@ -1349,8 +1874,15 @@ export async function handleContentImageFlow({ userId, chatId, text, photoFileId
   }
 
   clearActiveFlow(userId);
-  const updated = saveDraft({ ...draft, coverUrl: validImgUrl, photoFileId: "", status: "draft" });
-  const view = buildDraftPreviewScreen(updated, userId, env);
+  const updated = saveDraft({
+    ...draft,
+    coverUrl: validImgUrl,
+    photoFileId: "",
+    status: "draft",
+    pendingConfirmChannelKey: null,
+    pendingConfirmChatId: null
+  });
+  const view = await buildDraftPreviewScreen(updated, userId, env);
   await sendMessageFn(env, chatId, `🖼 Ссылка на обложку сохранена!\n\n${view.text}`, {
     replyMarkup: view.replyMarkup
   });

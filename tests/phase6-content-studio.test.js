@@ -119,13 +119,15 @@ test("Phase 6 / Stage 4: Direct link-to-post flow, exact 8 management buttons, h
   // Verify exact 8 management buttons from Section 1
   const previewCall = tgCalls.filter((c) => c.method === "editMessageText").pop();
   const btnLabels = previewCall.payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
-  assert.ok(btnLabels.includes("✏️ Изменить текст"));
+  assert.ok(btnLabels.includes("✏️ Редактировать"));
   assert.ok(btnLabels.includes("🎨 Дизайн"));
-  assert.ok(btnLabels.includes("🔄 Другой вариант"));
-  assert.ok(btnLabels.includes("🔗 Изменить ссылку"));
+  assert.ok(btnLabels.includes("🔄 Перегенерировать"));
+  assert.ok(btnLabels.includes("🔗 Ссылка"));
   assert.ok(btnLabels.includes("👁 Предпросмотр"));
-  assert.ok(btnLabels.includes("📋 Копировать"));
-  assert.ok(btnLabels.includes("✅ Опубликовать"));
+  assert.ok(btnLabels.includes("📋 Копия"));
+  assert.ok(btnLabels.includes("📡 Выбрать канал"));
+  assert.ok(btnLabels.includes("🧪 Отправить в тестовый канал"));
+  assert.ok(btnLabels.includes("🚀 Опубликовать в основной канал"));
   assert.ok(btnLabels.includes("❌ Отменить"));
 
   // 2. Non-owner admin cannot publish
@@ -174,7 +176,7 @@ test("Phase 6 / Stage 4: Direct link-to-post flow, exact 8 management buttons, h
     env
   );
 
-  const channelPost = tgCalls.find((c) => c.payload?.chat_id === "@cxrnermusic");
+  const channelPost = tgCalls.find((c) => c.payload?.chat_id === "@cxrnermusic" && c.method !== "getChat");
   assert.ok(channelPost);
   assert.equal(channelPost.method, "sendPhoto");
   assert.equal(channelPost.payload.photo, "https://i.scdn.co/image/cover_paranoia.jpg");

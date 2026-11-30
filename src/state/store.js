@@ -9,6 +9,42 @@ const MAX_DRAFTS = 50;
 const MAX_GENERATIONS = 40;
 const MAX_PUBLISHED = 50;
 
+function createDefaultChannelsMap() {
+  const now = new Date().toISOString();
+  return new Map([
+    [
+      "main",
+      {
+        id: "main",
+        title: "CXRNER MUSIC",
+        chatId: "@cxrnermusic",
+        type: "main",
+        connectionStatus: "connected",
+        lastError: "",
+        enabled: true,
+        isDefault: true,
+        addedAt: now,
+        updatedAt: now
+      }
+    ],
+    [
+      "test",
+      {
+        id: "test",
+        title: "CXRNER TEST",
+        chatId: "",
+        type: "test",
+        connectionStatus: "unconfigured",
+        lastError: "",
+        enabled: true,
+        isDefault: false,
+        addedAt: now,
+        updatedAt: now
+      }
+    ]
+  ]);
+}
+
 const state = {
   startedAt: new Date().toISOString(),
   webhookSyncedOrigins: new Set(),
@@ -36,6 +72,8 @@ const state = {
     channelId: "", // falls back to env.TELEGRAM_CHANNEL_ID || "@cxrnermusic"
     guestMode: "info"
   },
+  channels: createDefaultChannelsMap(),
+  publishedChannelKeys: new Set(),
   recentErrors: [],
   recentEvents: [],
   users: new Map(),
@@ -58,6 +96,12 @@ export function getSystemState() {
 }
 
 export function getSettings(env = {}) {
+  const mainCh = state.channels.get("main");
+  const resolvedMainChatId =
+    state.settings.channelId ||
+    env.TELEGRAM_CHANNEL_ID ||
+    (mainCh?.chatId ?? "@cxrnermusic");
+
   return {
     aiProvider: state.settings.aiProvider || env.AI_PROVIDER || "gemini",
     activeModel: state.settings.activeModel || env.GEMINI_MODEL || "gemini-3.8-flash",
@@ -67,13 +111,23 @@ export function getSettings(env = {}) {
     enableDbContext: state.settings.enableDbContext,
     enableHistory: state.settings.enableHistory,
     customContextNote: state.settings.customContextNote,
-    channelId: state.settings.channelId || env.TELEGRAM_CHANNEL_ID || "@cxrnermusic",
+    channelId: resolvedMainChatId,
     guestMode: state.settings.guestMode
   };
 }
 
 export function updateSettings(patch = {}) {
   Object.assign(state.settings, patch);
+  if (patch.channelId !== undefined && state.channels.has("main")) {
+    const main = state.channels.get("main");
+    const nextChatId = String(patch.channelId || "").trim();
+    state.channels.set("main", {
+      ...main,
+      chatId: nextChatId,
+      connectionStatus: nextChatId ? "connected" : "unconfigured",
+      updatedAt: new Date().toISOString()
+    });
+  }
   return state.settings;
 }
 
@@ -347,6 +401,8 @@ export function resetStoreForTests() {
     channelId: "",
     guestMode: "info"
   };
+  state.channels = createDefaultChannelsMap();
+  state.publishedChannelKeys = new Set();
   state.recentErrors = [];
   state.recentEvents = [];
   state.users.clear();

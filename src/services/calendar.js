@@ -516,7 +516,7 @@ export async function handleCalendarCallback({ queryId, userId, chatId, messageI
     });
     recordEvent("calendar_to_draft", `Day ${entry.day} -> Draft`, userId);
     await answerCallbackQuery(env, queryId, "Перенесено в черновик для проверки!");
-    const view = buildDraftPreviewScreen(draft, userId, env);
+    const view = await buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }

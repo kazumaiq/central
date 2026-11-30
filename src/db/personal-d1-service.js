@@ -13,7 +13,9 @@ export const PERSONAL_D1_TABLES = [
   "personal_chat_history",
   "personal_ai_memory",
   "personal_settings",
-  "personal_activity_log"
+  "personal_activity_log",
+  "personal_channels",
+  "personal_publish_history"
 ];
 
 function nowIso() {
@@ -936,6 +938,238 @@ export class PersonalDatabaseService {
       ...r,
       metadata: safeJsonParse(r.metadata_json, {})
     }));
+  }
+
+  // =========================================================================
+  // 12. personal_channels (Centralized Publishing Channel Registry)
+  // =========================================================================
+  async ensureDefaultChannels(defaultMainChatId = "@cxrnermusic", defaultTestChatId = "") {
+    const ownerId = await this.ensureProfile();
+    const ts = nowIso();
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO personal_channels (
+            owner_id, id, title, chat_id, channel_type, connection_status, last_error, enabled, is_default, added_at, updated_at
+          ) VALUES (?, 'main', 'CXRNER MUSIC', ?, 'main', ?, '', 1, 1, ?, ?)`
+        )
+        .bind(
+          ownerId,
+          String(defaultMainChatId || "@cxrnermusic"),
+          defaultMainChatId ? "connected" : "unconfigured",
+          ts,
+          ts
+        ),
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO personal_channels (
+            owner_id, id, title, chat_id, channel_type, connection_status, last_error, enabled, is_default, added_at, updated_at
+          ) VALUES (?, 'test', 'CXRNER TEST', ?, 'test', ?, '', 1, 0, ?, ?)`
+        )
+        .bind(
+          ownerId,
+          String(defaultTestChatId || ""),
+          defaultTestChatId ? "connected" : "unconfigured",
+          ts,
+          ts
+        )
+    ]);
+    recordDbOperation("write");
+    return ownerId;
+  }
+
+  _normalizeChannelRow(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      title: row.title,
+      chatId: row.chat_id || "",
+      type: row.channel_type || "test",
+      connectionStatus: row.connection_status || "unconfigured",
+      lastError: row.last_error || "",
+      enabled: Boolean(row.enabled),
+      isDefault: Boolean(row.is_default),
+      addedAt: row.added_at,
+      updatedAt: row.updated_at
+    };
+  }
+
+  async listChannels() {
+    const ownerId = await this.ensureDefaultChannels(
+      this.env?.TELEGRAM_CHANNEL_ID || "@cxrnermusic",
+      this.env?.TELEGRAM_TEST_CHANNEL_ID || ""
+    );
+    const res = await this.db
+      .prepare(
+        `SELECT * FROM personal_channels
+         WHERE owner_id = ?
+         ORDER BY CASE id WHEN 'main' THEN 0 WHEN 'test' THEN 1 ELSE 2 END ASC, added_at ASC`
+      )
+      .bind(ownerId)
+      .all();
+    recordDbOperation("read");
+    return (res?.results || []).map((r) => this._normalizeChannelRow(r));
+  }
+
+  async getChannel(id) {
+    const ownerId = await this.ensureDefaultChannels(
+      this.env?.TELEGRAM_CHANNEL_ID || "@cxrnermusic",
+      this.env?.TELEGRAM_TEST_CHANNEL_ID || ""
+    );
+    const row = await this.db
+      .prepare(`SELECT * FROM personal_channels WHERE owner_id = ? AND id = ? LIMIT 1`)
+      .bind(ownerId, String(id))
+      .first();
+    recordDbOperation("read");
+    return this._normalizeChannelRow(row);
+  }
+
+  async upsertChannel({
+    id,
+    title,
+    chatId = "",
+    type = "test",
+    connectionStatus = null,
+    lastError = "",
+    enabled = true,
+    isDefault = false,
+    addedAt = null
+  }) {
+    const ownerId = await this.ensureProfile();
+    const safeId = String(id || generateShortId("ch")).trim();
+    const cleanChatId = String(chatId || "").trim();
+    const safeType = type === "main" ? "main" : "test";
+    const safeStatus =
+      connectionStatus || (cleanChatId ? "connected" : "unconfigured");
+    const ts = nowIso();
+
+    await this.db
+      .prepare(
+        `INSERT INTO personal_channels (
+          owner_id, id, title, chat_id, channel_type, connection_status, last_error, enabled, is_default, added_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(owner_id, id) DO UPDATE SET
+          title = excluded.title,
+          chat_id = excluded.chat_id,
+          channel_type = excluded.channel_type,
+          connection_status = excluded.connection_status,
+          last_error = excluded.last_error,
+          enabled = excluded.enabled,
+          is_default = excluded.is_default,
+          updated_at = excluded.updated_at`
+      )
+      .bind(
+        ownerId,
+        safeId,
+        truncate(title || safeId, 80),
+        cleanChatId,
+        safeType,
+        safeStatus,
+        truncate(lastError || "", 300),
+        enabled ? 1 : 0,
+        isDefault ? 1 : 0,
+        addedAt || ts,
+        ts
+      )
+      .run();
+    recordDbOperation("write");
+    return this.getChannel(safeId);
+  }
+
+  async setDefaultChannel(id) {
+    const ownerId = this.requireOwner();
+    const ts = nowIso();
+    await this.db.batch([
+      this.db
+        .prepare(`UPDATE personal_channels SET is_default = 0, updated_at = ? WHERE owner_id = ?`)
+        .bind(ts, ownerId),
+      this.db
+        .prepare(`UPDATE personal_channels SET is_default = 1, updated_at = ? WHERE owner_id = ? AND id = ?`)
+        .bind(ts, ownerId, String(id))
+    ]);
+    recordDbOperation("write");
+    return this.getChannel(id);
+  }
+
+  async deleteChannel(id) {
+    const ownerId = this.requireOwner();
+    const key = String(id);
+    if (key === "main" || key === "test") {
+      throw new Error("Базовые слоты каналов main и test нельзя удалить (можно выключить или сменить chat_id).");
+    }
+    const res = await this.db
+      .prepare(`DELETE FROM personal_channels WHERE owner_id = ? AND id = ?`)
+      .bind(ownerId, key)
+      .run();
+    recordDbOperation("write");
+    return (res?.meta?.changes ?? 0) > 0;
+  }
+
+  // =========================================================================
+  // 13. personal_publish_history (Audit & Duplicate-Send Protection)
+  // =========================================================================
+  async hasPublishedDraftToChannel(draftId, channelKey) {
+    const ownerId = this.requireOwner();
+    const row = await this.db
+      .prepare(
+        `SELECT id FROM personal_publish_history
+         WHERE owner_id = ? AND draft_id = ? AND channel_key = ? LIMIT 1`
+      )
+      .bind(ownerId, String(draftId), String(channelKey))
+      .first();
+    recordDbOperation("read");
+    return Boolean(row);
+  }
+
+  async recordPublishHistory({
+    draftId,
+    channelKey,
+    channelTitle = "",
+    chatId,
+    channelType = "main",
+    formatKey = "release",
+    postUrl = "",
+    messageId = "",
+    hasMedia = false,
+    textExcerpt = ""
+  }) {
+    const ownerId = await this.ensureProfile();
+    const ts = nowIso();
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO personal_publish_history (
+          owner_id, draft_id, channel_key, channel_title, chat_id, channel_type, format_key, post_url, message_id, has_media, text_excerpt, published_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        ownerId,
+        String(draftId),
+        String(channelKey),
+        truncate(channelTitle, 80),
+        String(chatId),
+        channelType === "test" ? "test" : "main",
+        String(formatKey || "release"),
+        String(postUrl || ""),
+        String(messageId || ""),
+        hasMedia ? 1 : 0,
+        truncate(textExcerpt, 400),
+        ts
+      )
+      .run();
+    recordDbOperation("write");
+  }
+
+  async listPublishHistory({ limit = 12 } = {}) {
+    const ownerId = this.requireOwner();
+    const safeLimit = Math.max(1, Math.min(50, Number(limit) || 12));
+    const res = await this.db
+      .prepare(
+        `SELECT * FROM personal_publish_history WHERE owner_id = ? ORDER BY id DESC LIMIT ?`
+      )
+      .bind(ownerId, safeLimit)
+      .all();
+    recordDbOperation("read");
+    return res?.results || [];
   }
 
   // =========================================================================
