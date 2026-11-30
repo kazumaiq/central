@@ -151,8 +151,9 @@ export function projectsHubKeyboard({ isOwnerUser = false } = {}) {
 
 export function analyticsKeyboard() {
   return inlineKeyboard([
-    [btn("🔄 Обновить данные", "an:refresh"), btn("📈 Детали CXRNER DB", "cx:stats")],
-    [btn("🧠 AI-отчёт по метрикам", "an:aireport")],
+    [btn("📑 Еженедельный AI-отчёт", "an:weekly")],
+    [btn("🔄 Обновить live-срез", "an:refresh"), btn("🔍 Аудит канала", "gr:aud")],
+    [btn("📅 Контент-календарь", "cal:home")],
     navRow("nav:back")
   ]);
 }

@@ -52,6 +52,7 @@ import {
   handleGrowthCallback,
   handleGrowthCustomFlow
 } from "./services/growth.js";
+import { handleCalendarCallback } from "./services/calendar.js";
 import { aiReplyKeyboard, inlineKeyboard, navRow } from "./ui/keyboards.js";
 import {
   buildHelpScreen,
@@ -76,6 +77,7 @@ registerCallbackPrefix("cs:", handleContentCallback);
 registerCallbackPrefix("ds:", handleDesignCallback);
 registerCallbackPrefix("an:", handleAnalyticsCallback);
 registerCallbackPrefix("gr:", handleGrowthCallback);
+registerCallbackPrefix("cal:", handleCalendarCallback);
 registerFlowHandler("growth_custom", (ctx) =>
   handleGrowthCustomFlow({ ...ctx, sendMessageFn: sendMessage })
 );
