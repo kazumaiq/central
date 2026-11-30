@@ -24,6 +24,15 @@ import {
 } from "./telegram/callbacks.js";
 import { handleOwnerCallback, handleOwnerContextFlow } from "./services/owner.js";
 import { handleAiCallback } from "./services/ai-assistant.js";
+import {
+  handleCxrnerCallback,
+  handleCxrnerSearchFlow,
+  handleRoyaltyCalcFlow
+} from "./services/cxrner.js";
+import {
+  handlePersonalAddFlow,
+  handlePersonalCallback
+} from "./services/personal.js";
 import { aiReplyKeyboard, inlineKeyboard, navRow } from "./ui/keyboards.js";
 import {
   buildHelpScreen,
@@ -42,8 +51,19 @@ export function registerFlowHandler(flowType, handler) {
 
 registerCallbackPrefix("own:", handleOwnerCallback);
 registerCallbackPrefix("ai:", handleAiCallback);
+registerCallbackPrefix("cx:", handleCxrnerCallback);
+registerCallbackPrefix("pw:", handlePersonalCallback);
 registerFlowHandler("owner_ai_context", (ctx) =>
   handleOwnerContextFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("cxrner_search", (ctx) =>
+  handleCxrnerSearchFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("royalty_calc", (ctx) =>
+  handleRoyaltyCalcFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("personal_add", (ctx) =>
+  handlePersonalAddFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 
 export async function handleTelegramUpdate(update, env, meta = {}) {
