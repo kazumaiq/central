@@ -312,6 +312,28 @@ export class WorkspaceScopedRepository {
     return res.results || [];
   }
 
+  async getChannelById(id) {
+    return this.db
+      .prepare("SELECT * FROM connected_channels WHERE id = ? AND workspace_id = ?")
+      .bind(id, this.workspaceId)
+      .first();
+  }
+
+  async getChannelByKey(channelKey) {
+    return this.db
+      .prepare("SELECT * FROM connected_channels WHERE channel_key = ? AND workspace_id = ?")
+      .bind(channelKey, this.workspaceId)
+      .first();
+  }
+
+  async deleteChannel(id) {
+    const res = await this.db
+      .prepare("DELETE FROM connected_channels WHERE id = ? AND workspace_id = ?")
+      .bind(id, this.workspaceId)
+      .run();
+    return (res?.meta?.changes || 0) > 0;
+  }
+
   /* ---- Content Drafts & Versions ---- */
   async createDraft({ authorUserId = "", formatKey = "release", source = "manual", brief = "", primaryUrl = "", currentText }) {
     const id = generateShortId("dr");
@@ -336,6 +358,71 @@ export class WorkspaceScopedRepository {
   async listDrafts(limit = 20) {
     const res = await this.db
       .prepare("SELECT * FROM content_drafts WHERE workspace_id = ? ORDER BY updated_at DESC LIMIT ?")
+      .bind(this.workspaceId, limit)
+      .all();
+    return res.results || [];
+  }
+
+  async updateDraft(id, patch = {}) {
+    const cur = await this.getDraftById(id);
+    if (!cur) return null;
+    const ts = nowIso();
+    await this.db
+      .prepare(
+        `UPDATE content_drafts
+         SET current_text = ?, status = ?, target_channel_id = ?, channel_locked = ?,
+             cover_url = ?, photo_file_id = ?, pending_patch_json = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`
+      )
+      .bind(
+        patch.currentText ?? cur.current_text,
+        patch.status ?? cur.status,
+        patch.targetChannelId !== undefined ? patch.targetChannelId : cur.target_channel_id,
+        patch.channelLocked !== undefined ? (patch.channelLocked ? 1 : 0) : cur.channel_locked,
+        patch.coverUrl !== undefined ? patch.coverUrl : cur.cover_url,
+        patch.photoFileId !== undefined ? patch.photoFileId : cur.photo_file_id,
+        patch.pendingPatchJson !== undefined ? patch.pendingPatchJson : cur.pending_patch_json,
+        ts,
+        id,
+        this.workspaceId
+      )
+      .run();
+    return this.getDraftById(id);
+  }
+
+  async addDraftVersion({ draftId, text, editMode = "", instruction = "", createdBy = "" }) {
+    const draft = await this.getDraftById(draftId);
+    if (!draft) throw new Error("DRAFT_NOT_FOUND_IN_WORKSPACE");
+    const last = await this.db
+      .prepare("SELECT COALESCE(MAX(version_num), 0) AS m FROM content_versions WHERE workspace_id = ? AND draft_id = ?")
+      .bind(this.workspaceId, draftId)
+      .first();
+    const versionNum = Number(last?.m || 0) + 1;
+    const id = generateShortId("ver");
+    await this.db
+      .prepare(
+        `INSERT INTO content_versions (id, workspace_id, draft_id, version_num, text, edit_mode, instruction, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(id, this.workspaceId, draftId, versionNum, text, editMode, instruction, String(createdBy), nowIso())
+      .run();
+    return this.db
+      .prepare("SELECT * FROM content_versions WHERE id = ? AND workspace_id = ?")
+      .bind(id, this.workspaceId)
+      .first();
+  }
+
+  async listDraftVersions(draftId) {
+    const res = await this.db
+      .prepare("SELECT * FROM content_versions WHERE workspace_id = ? AND draft_id = ? ORDER BY version_num ASC")
+      .bind(this.workspaceId, draftId)
+      .all();
+    return res.results || [];
+  }
+
+  async listPublicationHistory(limit = 20) {
+    const res = await this.db
+      .prepare("SELECT * FROM publication_history WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?")
       .bind(this.workspaceId, limit)
       .all();
     return res.results || [];
