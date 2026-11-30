@@ -1,3 +1,4 @@
+import { buildLabelKnowledgeBlock } from "./label-knowledge.js";
 import { checkProjectConfigured, selectRows } from "../db/supabase.js";
 import { isOwner, sanitizeForPrompt, wrapUntrustedData } from "../security/access.js";
 import { getSettings, getSystemState } from "../state/store.js";
@@ -105,6 +106,7 @@ export async function buildLayeredContext(query, env = {}, options = {}) {
     userMetaLines.push(`Актуальный фокус владельца: ${sanitizeForPrompt(settings.customContextNote, 800)}`);
   }
   blocks.push(`[КОНТЕКСТ ПОЛЬЗОВАТЕЛЯ]\n${userMetaLines.join("\n")}`);
+  blocks.push(`[БАЗА ЗНАНИЙ CXRNER MUSIC]\n${buildLabelKnowledgeBlock()}`);
 
   // Layer B: Selective CXRNER Label DB context
   if (!options.skipDbContext && settings.enableDbContext && intents.needsLabelDb) {

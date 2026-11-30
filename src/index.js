@@ -1,3 +1,4 @@
+import { runAutopilotTick } from "./services/autopilot.js";
 import { handleTelegramUpdate } from "./telegram.js";
 import { ALLOWED_WEBHOOK_UPDATES, registerWebhook } from "./telegram/api.js";
 import { redactSecrets } from "./utils/format.js";
@@ -126,5 +127,19 @@ export default {
     }
 
     return json({ ok: true, queued: true });
+  },
+
+  async scheduled(controller, env, ctx) {
+    const job = runAutopilotTick(env, {
+      scheduledTime: controller?.scheduledTime || Date.now()
+    }).catch((error) => {
+      console.error("Autopilot cron failed", redactSecrets(error?.message || error, env));
+    });
+
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(job);
+    } else {
+      await job;
+    }
   }
 };

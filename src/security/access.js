@@ -60,6 +60,7 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
   // Strict owner-only namespaces: Owner Panel, Personal Workspace, Channel Publishing, Settings mutations
   if (
     data.startsWith("own:") ||
+    data.startsWith("ap:") ||
     data.startsWith("pw:") ||
     data.startsWith("cs:pub:") ||
     data.startsWith("cs:ch:def:") ||

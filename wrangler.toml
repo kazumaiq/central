@@ -19,3 +19,8 @@ OWNER_TELEGRAM_ID = "881379104"
 binding = "PERSONAL_DB"
 database_name = "cxrner_personal"
 migrations_dir = "migrations"
+
+# Autonomous AI Content Autopilot schedule (Cloudflare Workers Free Cron Triggers):
+# 09:00 UTC (12:00 MSK) and 15:00 UTC (18:00 MSK) — sends draft proposals ONLY to Owner for approval.
+[triggers]
+crons = ["0 9 * * *", "0 15 * * *"]

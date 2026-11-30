@@ -38,7 +38,7 @@ export const THIRTY_DAY_PLAN = [
     theme: "Единый пост-навигатор условий лейбла 70/30",
     goal: "Конверсия новых посетителей канала в заявки на отгрузку",
     audience: "Независимые музыканты и битмейкеры, впервые зашедшие в канал",
-    readyText: "<b>🟣 CXRNER MUSIC — КАК ВЫПУСТИТЬ РЕЛИЗ С НАМИ</b>\n\n• <b>Роялти 70/30</b> в пользу артиста и прозрачные выплаты.\n• <b>150+ площадок:</b> Яндекс Музыка, VK, Spotify, Apple Music, TikTok, Content ID.\n• <b>Модерация 24–72 ч</b> и питчинг редакторам при подаче за 3–4 недели.\n• <b>CXRNER LINK:</b> бесплатные мультиссылки с аналитикой.\n\n📥 Отправить демо / релиз: @moder_cxrner_bot\n🌐 Платформа: <a href=\"https://cxrnermusic.com\">cxrnermusic.com</a>",
+    readyText: "<b>🟣 CXRNER MUSIC — КАК ВЫПУСТИТЬ РЕЛИЗ С НАМИ</b>\n\n• <b>Роялти 70/30</b> в пользу артиста и прозрачные выплаты.\n• <b>150+ площадок:</b> Яндекс Музыка, VK, Spotify, Apple Music, TikTok, Content ID.\n• <b>Модерация 24–72 ч</b> и питчинг редакторам при подаче за 3–4 недели.\n• <b>CXRNER LINK:</b> бесплатные мультиссылки с аналитикой.\n\n📥 Отправить демо / релиз: @moder_cxrner_bot\n🌐 Платформа: <a href=\"https://cxrnermusic.vercel.app/\">cxrnermusic.vercel.app</a>",
     cta: "Закрепить сообщение в шапке канала + переход в @moder_cxrner_bot",
     expectedResult: "Постоянная точка входа для всех новых артистов (+20–30% к заявкам)"
   },
@@ -82,7 +82,7 @@ export const THIRTY_DAY_PLAN = [
     theme: "Профайл топового резидента (Neimeks / UNXPLXYA)",
     goal: "Показать силу ростера CXRNER MUSIC новым музыкантам",
     audience: "Потенциальные артисты лейбла и слушатели",
-    readyText: "<b>🎤 РЕЗИДЕНТ CXRNER MUSIC: NEIMEKS</b>\n\nБолее 312 000 слушателей в месяц на Яндекс Музыке и узнаваемый меланхоличный электроник-фонк саунд.\n\nТоп-работы для первого знакомства: <i>The Sadness of Reality</i>, <i>Paranoia Is Everywhere</i>.\n\n🔗 <a href=\"https://cxrnermusic.com\">Карточка артиста на платформе</a>",
+    readyText: "<b>🎤 РЕЗИДЕНТ CXRNER MUSIC: NEIMEKS</b>\n\nБолее 312 000 слушателей в месяц на Яндекс Музыке и узнаваемый меланхоличный электроник-фонк саунд.\n\nТоп-работы для первого знакомства: <i>The Sadness of Reality</i>, <i>Paranoia Is Everywhere</i>.\n\n🔗 <a href=\"https://cxrnermusic.vercel.app/\">Карточка артиста на платформе</a>",
     cta: "Поддержать резидента реакцией и послушать релиз",
     expectedResult: "Социальное доказательство масштаба лейбла (300k+ слушателей)"
   },
@@ -102,9 +102,9 @@ export const THIRTY_DAY_PLAN = [
     formatKey: "news",
     formatTitle: "Новости CXRNER MUSIC",
     theme: "Как работает CXRNER LINK: живой разбор фич для артиста",
-    goal: "Регистрации в кабинете на сайте cxrnermusic.com",
+    goal: "Регистрации в кабинете на сайте cxrnermusic.vercel.app",
     audience: "Артисты, использующие сторонние платные смарт-ссылки",
-    readyText: "<b>🔗 ЗАЧЕМ ПЛАТИТЬ ЗА МУЛЬТИССЫЛКИ, ЕСЛИ ЕСТЬ CXRNER LINK?</b>\n\nВнутри экосистемы CXRNER MUSIC каждый артист собирает фирменную страницу релиза за минуту:\n\n• Автопоиск площадок по UPC.\n• 4 визуальных шаблона (Cyber, Cinematic, Minimal, Brutal).\n• Честная аналитика кликов по стримингам и пресейвы.\n\nПопробуй в личном кабинете: <a href=\"https://cxrnermusic.com/link\">cxrnermusic.com/link</a>",
+    readyText: "<b>🔗 ЗАЧЕМ ПЛАТИТЬ ЗА МУЛЬТИССЫЛКИ, ЕСЛИ ЕСТЬ CXRNER LINK?</b>\n\nВнутри экосистемы CXRNER MUSIC каждый артист собирает фирменную страницу релиза за минуту:\n\n• Автопоиск площадок по UPC.\n• 4 визуальных шаблона (Cyber, Cinematic, Minimal, Brutal).\n• Честная аналитика кликов по стримингам и пресейвы.\n\nПопробуй в личном кабинете: <a href=\"https://cxrnermusic.vercel.app/\">cxrnermusic.vercel.app</a>",
     cta: "Создать смарт-ссылку в личном кабинете",
     expectedResult: "Рост регистраций на сайте и переходов по продукту"
   },
@@ -214,7 +214,7 @@ export const THIRTY_DAY_PLAN = [
     theme: "Геймификация CXRNER DROP: как артисту получать бонусы и призы",
     goal: "Вовлечение пользователей в веб-платформу лейбла",
     audience: "Подписчики канала и зарегистрированные артисты",
-    readyText: "<b>🎮 CXRNER DROP: ОТКРЫВАЙ КЕЙСЫ И ЗАБИРАЙ БОНУСЫ ДЛЯ РЕЛИЗОВ</b>\n\nНа сайте CXRNER MUSIC работает система CXP и коллекционных предметов: связывай Telegram с профилем, выпускай треки и открывай редкие награды (вплоть до бесплатной обложки!).\n\n🌐 Испытать удачу: <a href=\"https://cxrnermusic.com/drop\">cxrnermusic.com/drop</a>",
+    readyText: "<b>🎮 CXRNER DROP: ОТКРЫВАЙ КЕЙСЫ И ЗАБИРАЙ БОНУСЫ ДЛЯ РЕЛИЗОВ</b>\n\nНа сайте CXRNER MUSIC работает система CXP и коллекционных предметов: связывай Telegram с профилем, выпускай треки и открывай редкие награды (вплоть до бесплатной обложки!).\n\n🌐 Испытать удачу: <a href=\"https://cxrnermusic.vercel.app/\">cxrnermusic.vercel.app</a>",
     cta: "Связать Telegram-аккаунт на сайте",
     expectedResult: "Переходы на сайт и привязка Telegram ID в базу"
   },
@@ -292,7 +292,7 @@ export const THIRTY_DAY_PLAN = [
     goal: "Запуск сарафанного радио среди действующих артистов",
     audience: "Резиденты CXRNER MUSIC",
     readyText: "<b>🤝 ПРИГЛАШАЙ АРТИСТОВ В CXRNER MUSIC — ЗАБИРАЙ ПРОМО И CXP</b>\n\nЗнаешь продюсера или исполнителя с сильным звуком? Приглашай его в команду по своей реферальной ссылке из личного кабинета!\n\nЗа каждый одобренный релиз приглашённого артиста ты получаешь бонусные CXP и приоритетные промо-слоты.",
-    cta: "Взять реферальную ссылку в кабинете cxrnermusic.com",
+    cta: "Взять реферальную ссылку в кабинете cxrnermusic.vercel.app",
     expectedResult: "Органические рекомендации от лояльных артистов"
   },
   {
@@ -313,7 +313,7 @@ export const THIRTY_DAY_PLAN = [
     theme: "Выбор лучшего релиза месяца по версии подписчиков",
     goal: "Соревновательный эффект и репосты артистов месяца",
     audience: "Фан-базы всех артистов, вышедших за месяц",
-    readyText: "<b>👑 ЛУЧШИЙ РЕЛИЗ МЕСЯЦА НА CXRNER MUSIC</b>\n\nВыбираем главный бэнгер последних 4 недель! Победитель голосования получает закреп на главной витрине сайта cxrnermusic.com.\n\nГолосуй ниже 👇",
+    readyText: "<b>👑 ЛУЧШИЙ РЕЛИЗ МЕСЯЦА НА CXRNER MUSIC</b>\n\nВыбираем главный бэнгер последних 4 недель! Победитель голосования получает закреп на главной витрине сайта cxrnermusic.vercel.app.\n\nГолосуй ниже 👇",
     cta: "Голосование + репост номинантами в свои соцсети",
     expectedResult: "400–700 просмотров благодаря борьбе номинантов"
   },
@@ -509,7 +509,7 @@ export async function handleCalendarCallback({ queryId, userId, chatId, messageI
       brief: `День ${entry.day} (${entry.date}): ${entry.theme}. Цель: ${entry.goal}. CTA: ${entry.cta}`,
       headlines: [],
       text: entry.customText || entry.readyText,
-      primaryUrl: "https://cxrnermusic.com",
+      primaryUrl: "https://cxrnermusic.vercel.app/",
       coverUrl: "",
       photoFileId: "",
       status: "draft"

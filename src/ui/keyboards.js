@@ -28,7 +28,7 @@ export function navRow(backTarget = "nav:back", includeHome = true) {
 export function mainMenuKeyboard({ isOwnerUser = false, isAdminUser = false } = {}) {
   if (!isAdminUser && !isOwnerUser) {
     return inlineKeyboard([
-      [urlBtn("🌐 Сайт CXRNER MUSIC", "https://cxrnermusic.com")],
+      [urlBtn("🌐 Сайт CXRNER MUSIC", "https://cxrnermusic.vercel.app/")],
       [urlBtn("📥 Отправить релиз", "https://t.me/moder_cxrner_bot")],
       [btn("ℹ️ О лейбле и 70/30", "guest:faq"), btn("❓ Помощь", "nav:help")]
     ]);
@@ -92,7 +92,8 @@ export function contentStudioKeyboard() {
     [btn("🔗 Пост по ссылке", "cs:link"), btn("✨ Создать публикацию", "cs:cats")],
     [btn("📂 Выбрать формат", "cs:cats"), btn("🔥 Пятничный дроп", "cs:friday")],
     [btn("📝 Черновики", "cs:drafts"), btn("📅 Контент-календарь", "cal:home")],
-    [btn("📡 Каналы", "cs:channels"), btn("📢 История публикаций", "cs:history")],
+    [btn("🤖 Автопилот контента", "ap:home"), btn("📡 Каналы", "cs:channels")],
+    [btn("📢 История публикаций", "cs:history")],
     navRow("nav:back")
   ]);
 }

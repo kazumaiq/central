@@ -1,3 +1,5 @@
+import { buildLabelKnowledgeBlock, CXRNER_KNOWLEDGE } from "./label-knowledge.js";
+
 /**
  * CXRNER MUSIC — Official Brand Voice Profile & 16 Content Formats
  * Built on empirical analysis of 546 historical posts from https://t.me/cxrnermusic (#1 – #640).
@@ -9,7 +11,7 @@ export const CXRNER_BRAND_VOICE_PROFILE = {
   channelUrl: "https://t.me/cxrnermusic",
   submissionBot: "@moder_cxrner_bot",
   founderHandle: "@kazumaiq",
-  websiteUrl: "https://cxrnermusic.com",
+  websiteUrl: CXRNER_KNOWLEDGE.websiteUrl,
   royaltyTerms: "70% артисту / 30% лейблу",
   dspCount: "150+ площадок",
 
@@ -58,8 +60,10 @@ export function buildBrandVoiceSystemPrompt(extraRoleContext = "") {
     "СТРОГИЙ ЗАПРЕТ НА ШАБЛОННЫЙ GPT-ТЕКСТ (никогда не используй эти фразы и их аналоги):",
     p.bannedCliches.map((c) => `«${c}»`).join(", ") + ".",
     "",
+    buildLabelKnowledgeBlock(),
+    "",
     "ФАКТОЛОГИЧЕСКАЯ ЧЕСТНОСТЬ:",
-    `- Реальные параметры лейбла: роялти ${p.royaltyTerms}, дистрибуция на ${p.dspCount}, бот подачи релизов ${p.submissionBot}, основатель ${p.founderHandle}, экосистема CXRNER LINK и CXRNER DROP.`,
+    `- Всегда ссылайся на официальный сайт ${p.websiteUrl}, каталог Яндекс Музыки ${CXRNER_KNOWLEDGE.yandexLabelUrl}, бота подачи ${p.submissionBot} и канал ${p.channelHandle}.`,
     "- НИКОГДА не выдумывай название трека, ник артиста, жанр, количество прослушиваний, попадания в плейлисты или ссылки, если их нет во входных данных."
   ]
     .filter(Boolean)

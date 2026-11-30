@@ -41,7 +41,7 @@ export async function requestOpenRouter(
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
-        "http-referer": "https://cxrnermusic.com",
+        "http-referer": "https://cxrnermusic.vercel.app/",
         "x-title": "CXRNER CENTRAL 2.0"
       },
       body: JSON.stringify({

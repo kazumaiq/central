@@ -56,6 +56,7 @@ import {
   handleDesignCallback
 } from "./services/design.js";
 import { handleAnalyticsCallback } from "./services/analytics.js";
+import { handleAutopilotCallback } from "./services/autopilot.js";
 import {
   handleGrowthCallback,
   handleGrowthCustomFlow
@@ -82,6 +83,7 @@ registerCallbackPrefix("ai:", handleAiCallback);
 registerCallbackPrefix("cx:", handleCxrnerCallback);
 registerCallbackPrefix("pw:", handlePersonalCallback);
 registerCallbackPrefix("cs:", handleContentCallback);
+registerCallbackPrefix("ap:", handleAutopilotCallback);
 registerCallbackPrefix("ds:", handleDesignCallback);
 registerCallbackPrefix("an:", handleAnalyticsCallback);
 registerCallbackPrefix("gr:", handleGrowthCallback);

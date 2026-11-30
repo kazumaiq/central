@@ -60,6 +60,14 @@ const state = {
     lastAiLatencyMs: null,
     lastDbSyncAt: null
   },
+  autopilot: {
+    enabled: true,
+    frequency: "daily", // "daily" | "twice_daily" | "3x_week"
+    focus: "balanced", // "balanced" | "artists" | "subscribers"
+    lastRunAt: null,
+    recentSlotIds: [],
+    totalSuggested: 0
+  },
   settings: {
     aiProvider: "gemini", // "gemini" (primary) | "openrouter"
     activeModel: null, // falls back to env.GEMINI_MODEL
@@ -95,6 +103,15 @@ const state = {
 
 export function getSystemState() {
   return state;
+}
+
+export function getAutopilotConfig() {
+  return { ...state.autopilot, recentSlotIds: [...(state.autopilot.recentSlotIds || [])] };
+}
+
+export function updateAutopilotConfig(patch = {}) {
+  Object.assign(state.autopilot, patch);
+  return getAutopilotConfig();
 }
 
 export function getSettings(env = {}) {

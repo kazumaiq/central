@@ -76,7 +76,7 @@ export function buildArtistAcquisitionView() {
         "",
         "<b>Этап 3 · Прозрачный оффер в канале:</b>\n70% роялти артисту, 150+ площадок, модерация 24–72 ч, питчинг редакторам Яндекс/VK.",
         "",
-        "<b>Этап 4 · Конверсия в заявку:</b>\nБыстрая подача в 2 минуты через @moder_cxrner_bot или личный кабинет cxrnermusic.com."
+        "<b>Этап 4 · Конверсия в заявку:</b>\nБыстрая подача в 2 минуты через @moder_cxrner_bot или личный кабинет cxrnermusic.vercel.app."
       ]),
       "Инструменты рекрутинга артистов:"
     ].join("\n"),
@@ -116,7 +116,7 @@ export function buildReferralProgramView() {
         "<b>Как мотивировать резидентов приводить сильных коллег:</b>",
         "• <b>Уровень 1 (Одобренный релиз друга):</b> бонус <b>+250 CXP</b> в экосистеме CXRNER DROP + редкий кейс после прохождения модерации приглашённым артистом.",
         "• <b>Уровень 2 (3 активных артиста):</b> усиленный промо-пакет на следующий сольный сингл (отдельный Artist Spotlight пост в @cxrnermusic + дизайн обложки).",
-        "• <b>Уровень 3 (Совместный фит на лейбле):</b> оба артиста получают приоритетный слот в шапке Пятничного дропа и Featured-карточку на главной cxrnermusic.com."
+        "• <b>Уровень 3 (Совместный фит на лейбле):</b> оба артиста получают приоритетный слот в шапке Пятничного дропа и Featured-карточку на главной cxrnermusic.vercel.app."
       ]),
       "Хочешь подготовить анонс реферальной программы для канала?"
     ].join("\n"),
@@ -330,7 +330,7 @@ export async function handleGrowthCallback({ queryId, userId, chatId, messageId,
         brief: sc.title,
         headlines: ["🎁 РЕФЕРАЛЬНАЯ ПРОГРАММА CXRNER MUSIC"],
         text: output,
-        primaryUrl: "https://cxrnermusic.com",
+        primaryUrl: "https://cxrnermusic.vercel.app/",
         coverUrl: "",
         photoFileId: "",
         status: "draft"

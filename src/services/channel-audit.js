@@ -36,9 +36,9 @@ export const HISTORICAL_AUDIT_BASELINE = {
 
 export const CHANNEL_OPTIMIZATION_PACK = {
   bioVariants: [
-    "CXRNER MUSIC — независимый лейбл и дистрибуция на 150+ площадок. Честные роялти 70/30, питчинг и бесплатные смарт-ссылки CXRNER LINK.\n📥 Подать релиз / демо: @moder_cxrner_bot\n🌐 Платформа: cxrnermusic.com | По вопросам: @kazumaiq",
+    "CXRNER MUSIC — независимый лейбл и дистрибуция на 150+ площадок. Честные роялти 70/30, питчинг и бесплатные смарт-ссылки CXRNER LINK.\n📥 Подать релиз / демо: @moder_cxrner_bot\n🌐 Платформа: cxrnermusic.vercel.app | По вопросам: @kazumaiq",
     "Независимый музыкальный лейбл CXRNER MUSIC ⚡ Phonk · Electronic · Trap · Rave.\nРоялти 70% артисту, отгрузка от 24ч, промо на площадках.\n🎧 Отправить трек: @moder_cxrner_bot | Основатель: @kazumaiq",
-    "Экосистема для независимых артистов: мировая дистрибуция (70/30), смарт-ссылки CXRNER LINK и комьюнити-баттлы.\n🚀 Выпустить релиз: @moder_cxrner_bot · cxrnermusic.com"
+    "Экосистема для независимых артистов: мировая дистрибуция (70/30), смарт-ссылки CXRNER LINK и комьюнити-баттлы.\n🚀 Выпустить релиз: @moder_cxrner_bot · cxrnermusic.vercel.app"
   ],
 
   pinnedNavigatorHtml: [
@@ -55,7 +55,7 @@ export const CHANNEL_OPTIMIZATION_PACK = {
     "",
     "<b>Куда нажимать новичку:</b>",
     "📥 <b>Отправить релиз или демо:</b> @moder_cxrner_bot",
-    "🌐 <b>Личный кабинет и смарт-ссылки:</b> <a href=\"https://cxrnermusic.com\">cxrnermusic.com</a>",
+    "🌐 <b>Личный кабинет и смарт-ссылки:</b> <a href=\"https://cxrnermusic.vercel.app/\">cxrnermusic.vercel.app</a>",
     "💬 <b>Прямая связь с основателем:</b> @kazumaiq",
     "",
     "Подписывайся, включай уведомления и кидай свой лучший анрелиз на прослушивание."
@@ -268,7 +268,7 @@ export function buildChannelOptimizationView() {
     "<b>2. Рекомендации по визуалу и структуре:</b>",
     renderCard([
       "• <b>Аватар:</b> контрастная эмблема CXRNER на глубоком чёрно-фиолетовом фоне (#0D081D / #8B5CF6), читаемая в круге 48×48 px.",
-      "• <b>Закреплённый пост:</b> заменить сервисное фото (#639) на единый пост-навигатор с условиями 70/30, ссылкой на @moder_cxrner_bot и cxrnermusic.com.",
+      "• <b>Закреплённый пост:</b> заменить сервисное фото (#639) на единый пост-навигатор с условиями 70/30, ссылкой на @moder_cxrner_bot и cxrnermusic.vercel.app.",
       "• <b>Комментарии:</b> держать обсуждения включёнными под всеми дропами и баттлами (сейчас они были лишь у 45 из 546 постов)."
     ]),
     "Нажми кнопку ниже, чтобы загрузить готовый Закреп или Приветственный пост в черновик Content Studio (публикация только после твоего подтверждения):"
@@ -304,7 +304,7 @@ export function createOptimizationDraft(userId, kind = "pin") {
     text: isPin
       ? CHANNEL_OPTIMIZATION_PACK.pinnedNavigatorHtml
       : CHANNEL_OPTIMIZATION_PACK.welcomeRelaunchHtml,
-    primaryUrl: "https://cxrnermusic.com",
+    primaryUrl: "https://cxrnermusic.vercel.app/",
     coverUrl: "",
     photoFileId: "",
     status: "draft"
