@@ -57,6 +57,7 @@ import {
 } from "./services/design.js";
 import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
+import { handleWorkspaceCallback, handleWorkspaceTextFlow } from "./services/nodera-ui.js";
 import { handleOnboardingCallback, handleOnboardingSetupFlow } from "./services/onboarding.js";
 import {
   handleGrowthCallback,
@@ -86,6 +87,7 @@ registerCallbackPrefix("pw:", handlePersonalCallback);
 registerCallbackPrefix("cs:", handleContentCallback);
 registerCallbackPrefix("ap:", handleAutopilotCallback);
 registerCallbackPrefix("onb:", handleOnboardingCallback);
+registerCallbackPrefix("ws:", handleWorkspaceCallback);
 registerCallbackPrefix("ds:", handleDesignCallback);
 registerCallbackPrefix("an:", handleAnalyticsCallback);
 registerCallbackPrefix("gr:", handleGrowthCallback);
@@ -155,6 +157,15 @@ registerFlowHandler("content_link_edit", (ctx) =>
 );
 registerFlowHandler("content_image", (ctx) =>
   handleContentImageFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("ws_task_add", (ctx) =>
+  handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("ws_mem_add", (ctx) =>
+  handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("ws_channel_add", (ctx) =>
+  handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("onboarding_setup", (ctx) =>
   handleOnboardingSetupFlow({ ...ctx, sendMessageFn: sendMessage })

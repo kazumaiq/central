@@ -2,6 +2,7 @@ import { isD1Bound } from "../db/personal-d1-service.js";
 import { checkProjectConfigured } from "../db/supabase.js";
 import { isAdmin, isOwner } from "../security/access.js";
 import { fetchLabelArtists, fetchUnifiedReleases } from "../services/cxrner.js";
+import { buildNoderaHomeScreen, isMultiTenantActive } from "../services/nodera-ui.js";
 import { listPersonalItems } from "../services/personal.js";
 import { getSession, getSettings } from "../state/store.js";
 import { buildGuideHomeView, consumeSectionHint } from "./hints.js";
@@ -20,6 +21,9 @@ export async function buildHomeScreen(userId, env = {}) {
   const admin = isAdmin(userId, env);
 
   if (!owner && !admin) {
+    if (isMultiTenantActive(env)) {
+      return buildNoderaHomeScreen(userId, env);
+    }
     const settings = getSettings(env);
     if (settings.guestMode === "strict") {
       return {

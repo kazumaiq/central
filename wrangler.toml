@@ -10,7 +10,7 @@ GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 APP_ENV = "production"
 ADMIN_TELEGRAM_IDS = "881379104"
 OWNER_TELEGRAM_ID = "881379104"
-NODERA_MULTI_TENANT_ENABLED = "false"
+NODERA_MULTI_TENANT_ENABLED = "true"
 
 # Isolated Owner Personal Database (Cloudflare D1 — cxrner_personal).
 # Wrangler v4 inherits the existing PERSONAL_DB binding & database_id attached to Worker "central"

@@ -1,0 +1,448 @@
+/**
+ * NODERA Multi-Tenant Customer Workspace UI (Phases 5–7).
+ *
+ * Provides the clean 8-section NODERA main menu, workspace-scoped Telegram channels,
+ * tasks, AI memory, analytics, integrations, billing (via @kazumaiq), and settings.
+ */
+
+import { resolveWorkspaceContext } from "../core/context.js";
+import { isNoderaDbBound } from "../core/nodera-db.js";
+import { connectWorkspaceChannel } from "../core/publishing.js";
+import { PRO_DURATION_DAYS, PRO_PRICE_RUB } from "../core/subscriptions.js";
+import { clearActiveFlow, setActiveFlow } from "../state/store.js";
+import { answerCallbackQuery, editMessageText } from "../telegram/api.js";
+import { btn, inlineKeyboard, navRow } from "../ui/keyboards.js";
+import { PREMIUM_EMOJI } from "../ui/premium-emoji.js";
+import { esc, renderCard, renderErrorCard, renderKeyValues, renderScreen } from "../ui/theme.js";
+import { buildNoderaWelcomeView } from "./onboarding.js";
+
+export function isMultiTenantActive(env = {}) {
+  return String(env.NODERA_MULTI_TENANT_ENABLED || "").toLowerCase() === "true" && isNoderaDbBound(env);
+}
+
+export function noderaMainMenuKeyboard({ isSuperAdmin = false, hasCxrner = false } = {}) {
+  const rows = [
+    [
+      btn("🤖 AI Assistant", "ai:home", { style: "primary", icon: PREMIUM_EMOJI.brand.id }),
+      btn("✍️ Content Studio", "cs:home", { style: "success", icon: PREMIUM_EMOJI.fire.id })
+    ],
+    [btn("📡 Telegram Channels", "ws:channels"), btn("📊 Analytics", "ws:analytics")],
+    [btn("🚀 Growth Engine", "ws:growth"), btn("🗂️ Workspace", "ws:tasks")],
+    [btn("🔌 Integrations", "ws:integrations"), btn("⚙️ Settings", "ws:settings")],
+    [btn("💎 Подписка", "ws:billing", { style: "primary" }), btn("❓ Помощь", "nav:help")]
+  ];
+
+  if (hasCxrner) {
+    rows.push([btn("🎵 CXRNER MUSIC", "cx:home", { style: "primary" })]);
+  }
+  if (isSuperAdmin) {
+    rows.push([btn("👑 Администрирование", "own:home", { style: "primary" })]);
+  }
+  return inlineKeyboard(rows);
+}
+
+export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
+  const ctx = await resolveWorkspaceContext(env, { id: userId, ...from });
+  if (!ctx || !ctx.workspace) {
+    return buildNoderaWelcomeView();
+  }
+
+  // Expired subscription: preserve data, show renewal screen via @kazumaiq
+  if (!ctx.subscription.active && !ctx.isSuperAdmin) {
+    return {
+      text: renderScreen({
+        title: `NODERA · ${ctx.workspace.name}`,
+        subtitle: "Срок действия подписки истёк",
+        sections: [
+          renderCard([
+            "⏸ <b>Доступ к AI-функциям временно приостановлен.</b>",
+            "🔒 Все ваши черновики, каналы, задачи и память AI полностью сохранены.",
+            `💎 Продлите тариф <b>PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней)</b> через <b>@kazumaiq</b> — доступ восстановится сразу после подтверждения.`
+          ])
+        ],
+        action: "Нажмите кнопку ниже для продления:"
+      }),
+      replyMarkup: inlineKeyboard([
+        [btn(`💎 Продлить PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.)`, "onb:pro:req", { style: "success" })],
+        [btn("💎 Статус подписки", "ws:billing"), btn("❓ Помощь", "nav:help")]
+      ])
+    };
+  }
+
+  const [channels, tasks, memories, hasCxrner] = await Promise.all([
+    ctx.repo.listChannels(),
+    ctx.repo.listTasks(),
+    ctx.repo.listMemories(),
+    ctx.repo.hasIntegrationProvider("cxrner_ecosystem")
+  ]);
+
+  const subBadge =
+    ctx.subscription.status === "TRIAL"
+      ? "🎁 3-дневный пилот"
+      : ctx.subscription.subscription?.plan_code === "founder"
+        ? "👑 Founder PRO"
+        : "💎 PRO активен";
+
+  return {
+    text: renderScreen({
+      title: `NODERA · ${ctx.workspace.name}`,
+      subtitle: `${subBadge} · Роль: ${ctx.role}`,
+      sections: [
+        renderCard([
+          renderKeyValues([
+            ["Каналов подключено", String(channels.length)],
+            ["Активных задач", String(tasks.filter((t) => t.status !== "done").length)],
+            ["Записей в памяти AI", String(memories.length)]
+          ])
+        ])
+      ],
+      action: "Выберите раздел или напишите задачу прямо в чат:"
+    }),
+    replyMarkup: noderaMainMenuKeyboard({ isSuperAdmin: ctx.isSuperAdmin, hasCxrner })
+  };
+}
+
+export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, chatId, messageId, data, env }) {
+  const from = callbackQuery?.from || { id: userId };
+  const ctx = await resolveWorkspaceContext(env, from);
+  if (!ctx || !ctx.workspace) {
+    await answerCallbackQuery(env, queryId);
+    const view = buildNoderaWelcomeView();
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "ws:billing") {
+    await answerCallbackQuery(env, queryId);
+    const sub = ctx.subscription.subscription;
+    const exp = sub?.expires_at ? String(sub.expires_at).slice(0, 10) : "—";
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Подписка NODERA",
+        subtitle: ctx.workspace.name,
+        sections: [
+          renderCard([
+            renderKeyValues([
+              ["Статус", esc(ctx.subscription.status)],
+              ["Тариф", esc(sub?.plan_code || "нет")],
+              ["Действует до", esc(exp)],
+              ["Продление PRO", `${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней (через @kazumaiq)`]
+            ])
+          ])
+        ]
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn(`💎 Оформить / продлить PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro:req", { style: "success" })],
+          navRow("nav:home", false)
+        ])
+      }
+    );
+    return;
+  }
+
+  // Block paid modules if subscription expired
+  if (!ctx.subscription.active && !ctx.isSuperAdmin) {
+    await answerCallbackQuery(env, queryId, "⏸ Подписка истекла — продлите PRO", true);
+    const view = await buildNoderaHomeScreen(userId, env, from);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "ws:channels") {
+    await answerCallbackQuery(env, queryId);
+    const channels = await ctx.repo.listChannels();
+    const lines =
+      channels.length > 0
+        ? channels.map(
+            (c) =>
+              `${c.channel_type === "test" ? "🧪" : "📡"} <b>${esc(c.title)}</b> (<code>${esc(c.chat_id || "—")}</code>) · ${esc(c.connection_status)}`
+          )
+        : ["Каналы пока не подключены. Добавьте основной или тестовый канал ниже — либо работайте с черновиками без канала."];
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Telegram-каналы",
+        subtitle: ctx.workspace.name,
+        sections: [renderCard(lines)],
+        action: "Добавьте канал (бот должен быть администратором с правом публикации):"
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("➕ Основной канал", "ws:ch:add:production", { style: "primary" }), btn("🧪 Тестовый канал", "ws:ch:add:test")],
+          navRow("nav:home", false)
+        ])
+      }
+    );
+    return;
+  }
+
+  if (data.startsWith("ws:ch:add:")) {
+    const channelType = data.endsWith(":test") ? "test" : "production";
+    setActiveFlow(userId, { type: "ws_channel_add", channelType });
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: channelType === "test" ? "Добавить тестовый канал" : "Добавить основной канал",
+        sections: [
+          "Отправьте <code>@username</code> канала или ID вида <code>-100...</code> (можно переслать любой пост из канала).",
+          "<i>Убедитесь, что бот добавлен администратором с правом публикации сообщений.</i>"
+        ]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("ws:channels")]) }
+    );
+    return;
+  }
+
+  if (data === "ws:tasks") {
+    await answerCallbackQuery(env, queryId);
+    const tasks = await ctx.repo.listTasks();
+    const lines =
+      tasks.length > 0
+        ? tasks.slice(0, 10).map((t, i) => `${t.status === "done" ? "✅" : "🟣"} <b>${i + 1}. ${esc(t.title)}</b>`)
+        : ["Задач пока нет. Нажмите «➕ Новая задача», чтобы добавить первую."];
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Workspace · Задачи и память",
+        subtitle: ctx.workspace.name,
+        sections: [renderCard(lines)]
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("➕ Новая задача", "ws:task:add", { style: "success" }), btn("🧠 Память AI", "ws:memory", { style: "primary" })],
+          navRow("nav:home", false)
+        ])
+      }
+    );
+    return;
+  }
+
+  if (data === "ws:task:add") {
+    setActiveFlow(userId, { type: "ws_task_add" });
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Новая задача",
+        sections: ["Напишите текст задачи одним сообщением:"]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("ws:tasks")]) }
+    );
+    return;
+  }
+
+  if (data === "ws:memory") {
+    await answerCallbackQuery(env, queryId);
+    const memories = await ctx.repo.listMemories();
+    const lines =
+      memories.length > 0
+        ? memories.slice(0, 8).map((m) => `🧠 <b>[${esc(m.category)}]</b> ${esc(m.content.slice(0, 100))}`)
+        : ["Память AI пока пуста. Добавьте важные факты, правила стиля или ссылки вашего проекта."];
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Постоянная память AI",
+        subtitle: `Изолирована для «${ctx.workspace.name}»`,
+        sections: [renderCard(lines)]
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("➕ Запомнить факт", "ws:mem:add", { style: "success" })],
+          navRow("ws:tasks")
+        ])
+      }
+    );
+    return;
+  }
+
+  if (data === "ws:mem:add") {
+    setActiveFlow(userId, { type: "ws_mem_add" });
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Добавить в память AI",
+        sections: ["Напишите факт, правило стиля или ссылку, которую AI должен всегда учитывать в этом воркспейсе:"]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("ws:memory")]) }
+    );
+    return;
+  }
+
+  if (data === "ws:analytics") {
+    await answerCallbackQuery(env, queryId);
+    const [history, aiUsage] = await Promise.all([
+      ctx.repo.listPublicationHistory(10),
+      ctx.repo.db
+        .prepare("SELECT COALESCE(SUM(quantity), 0) AS c FROM usage_records WHERE workspace_id = ? AND metric = 'ai_request'")
+        .bind(ctx.workspace.id)
+        .first()
+    ]);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Аналитика воркспейса",
+        subtitle: ctx.workspace.name,
+        sections: [
+          renderCard([
+            renderKeyValues([
+              ["Публикаций в истории", String(history.length)],
+              ["Запросов к AI", String(Number(aiUsage?.c || 0))]
+            ])
+          ])
+        ]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("nav:home", false)]) }
+    );
+    return;
+  }
+
+  if (data === "ws:integrations") {
+    await answerCallbackQuery(env, queryId);
+    const res = await ctx.repo.db
+      .prepare("SELECT provider, label, status FROM integrations WHERE workspace_id = ? ORDER BY created_at DESC")
+      .bind(ctx.workspace.id)
+      .all();
+    const list = res?.results || [];
+    const lines =
+      list.length > 0
+        ? list.map((it) => `🔌 <b>${esc(it.label)}</b> · ${esc(it.status)}`)
+        : ["Внешние интеграции не подключены. Все ключи клиентов шифруются AES-256-GCM."];
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Интеграции",
+        subtitle: ctx.workspace.name,
+        sections: [renderCard(lines)]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("nav:home", false)]) }
+    );
+    return;
+  }
+
+  if (data === "ws:growth" || data === "ws:settings") {
+    await answerCallbackQuery(env, queryId);
+    const profile = await ctx.repo.getAiProfile();
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: data === "ws:growth" ? "Growth Engine" : "Настройки воркспейса",
+        subtitle: ctx.workspace.name,
+        sections: [
+          renderCard([
+            renderKeyValues([
+              ["Индустрия", esc(profile?.industry || ctx.workspace.project_type)],
+              ["Язык", esc(ctx.workspace.language || "ru")],
+              ["Модель AI", esc(profile?.provider || "gemini")]
+            ])
+          ])
+        ]
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("🧠 Память AI", "ws:memory", { style: "primary" }), btn("💎 Подписка", "ws:billing")],
+          navRow("nav:home", false)
+        ])
+      }
+    );
+    return;
+  }
+
+  await answerCallbackQuery(env, queryId);
+}
+
+export async function handleWorkspaceTextFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
+  clearActiveFlow(userId);
+  const ctx = await resolveWorkspaceContext(env, { id: userId });
+  if (!ctx?.workspace) return;
+
+  if (flow.type === "ws_task_add") {
+    const task = await ctx.repo.createTask({ title: String(text || "").trim().slice(0, 200) });
+    await sendMessageFn(
+      env,
+      chatId,
+      renderScreen({
+        title: "Задача сохранена",
+        sections: [renderCard([`✅ <b>${esc(task.title)}</b>`])]
+      }),
+      { replyMarkup: inlineKeyboard([[btn("🗂️ К задачам", "ws:tasks", { style: "primary" })]]) }
+    );
+    return;
+  }
+
+  if (flow.type === "ws_mem_add") {
+    await ctx.repo.addMemory({
+      category: "business_knowledge",
+      title: "Факт проекта",
+      content: String(text || "").trim().slice(0, 600),
+      createdBy: ctx.user.id
+    });
+    await sendMessageFn(
+      env,
+      chatId,
+      renderScreen({
+        title: "Сохранено в память AI",
+        sections: [renderCard(["🧠 AI будет учитывать этот факт во всех будущих постах и ответах этого воркспейса."])]
+      }),
+      { replyMarkup: inlineKeyboard([[btn("🧠 Память AI", "ws:memory", { style: "primary" })]]) }
+    );
+    return;
+  }
+
+  if (flow.type === "ws_channel_add") {
+    try {
+      const chKey = flow.channelType === "test" ? "test" : "main";
+      const ch = await connectWorkspaceChannel(ctx, {
+        channelKey: chKey,
+        title: flow.channelType === "test" ? `${ctx.workspace.name} TEST` : ctx.workspace.name,
+        chatId: text.trim(),
+        channelType: flow.channelType,
+        isDefault: flow.channelType !== "test",
+        verify: true,
+        env
+      });
+      await sendMessageFn(
+        env,
+        chatId,
+        renderScreen({
+          title: "Канал подключён",
+          sections: [renderCard([`✅ <b>${esc(ch.title)}</b> (<code>${esc(ch.chat_id)}</code>) · ${esc(ch.connection_status)}`])]
+        }),
+        { replyMarkup: inlineKeyboard([[btn("📡 К каналам", "ws:channels", { style: "primary" })]]) }
+      );
+    } catch (err) {
+      await sendMessageFn(
+        env,
+        chatId,
+        renderScreen({
+          title: "Канал не добавлен",
+          sections: [renderErrorCard({ what: err?.message || "Некорректный ID", fix: "укажите @username или -100... и добавьте бота администратором." })]
+        }),
+        { replyMarkup: inlineKeyboard([[btn("📡 К каналам", "ws:channels")]]) }
+      );
+    }
+  }
+}
