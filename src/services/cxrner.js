@@ -82,10 +82,13 @@ export async function fetchLabelArtists(env = {}) {
     return { configured: false, mode: "fallback", artists: FALLBACK_ARTISTS };
   }
 
-  const [cfgRows, artistProfiles, tgProfiles] = await Promise.all([
+  const [cfgRows, artistProfiles, tgProfiles, genericProfiles, cabinetUsers, cxUsers] = await Promise.all([
     safeSelect(env, "artists_config", { select: "items", id: "eq.current", limit: "1" }),
-    safeSelect(env, "cxrner_artist_profiles", { select: "*", order: "monthly_listeners.desc", limit: "100" }),
-    safeSelect(env, "cxrner_telegram_profiles", { select: "*", order: "created_at.desc", limit: "100" })
+    safeSelect(env, "cxrner_artist_profiles", { select: "*", order: "monthly_listeners.desc", limit: "150" }),
+    safeSelect(env, "cxrner_telegram_profiles", { select: "*", order: "created_at.desc", limit: "150" }),
+    safeSelect(env, "cxrner_profiles", { select: "*", limit: "150" }),
+    safeSelect(env, "cxrner_cabinet_users", { select: "*", limit: "150" }),
+    safeSelect(env, "cxrner_users", { select: "*", limit: "150" })
   ]);
 
   const map = new Map();
@@ -119,16 +122,18 @@ export async function fetchLabelArtists(env = {}) {
     });
   }
 
-  for (const tp of tgProfiles || []) {
-    const name = String(tp.artist_name || tp.first_name || tp.username || "").trim();
+  for (const tp of [...(tgProfiles || []), ...(genericProfiles || []), ...(cabinetUsers || []), ...(cxUsers || [])]) {
+    const name = String(
+      tp.stage_name || tp.artist_name || tp.display_name || tp.full_name || tp.name || tp.first_name || tp.username || ""
+    ).trim();
     if (!name) continue;
     const key = name.toLowerCase();
     if (!map.has(key)) {
       map.set(key, {
         name,
-        listeners: null,
-        genres: String(tp.genres || "").trim(),
-        verified: Boolean(tp.is_verified),
+        listeners: tp.monthly_listeners ? formatNumber(tp.monthly_listeners) : null,
+        genres: Array.isArray(tp.genres) ? tp.genres.join(", ") : String(tp.genres || tp.genre || "").trim(),
+        verified: Boolean(tp.is_verified || tp.verification_status === "verified"),
         telegram: tp.username ? `@${tp.username}` : ""
       });
     }
@@ -145,15 +150,17 @@ export async function fetchUnifiedReleases(env = {}) {
     return { configured: false, mode: "fallback", items: FALLBACK_RELEASES };
   }
 
-  const [formsRows, publicRows, cfgRows] = await Promise.all([
+  const [formsRows, publicRows, cxReleasesRows, coldRushRows, cfgRows] = await Promise.all([
     safeSelect(env, "cxrner_forms", { select: "*", order: "created_at.desc", limit: "250" }),
     safeSelect(env, "cxrner_public_releases", { select: "*", limit: "250" }),
+    safeSelect(env, "cxrner_releases", { select: "*", limit: "250" }),
+    safeSelect(env, "cxrner_cold_rush_submissions", { select: "*", limit: "150" }),
     safeSelect(env, "releases_config", { select: "items", id: "eq.current", limit: "1" })
   ]);
 
   const map = new Map();
 
-  for (const pub of publicRows || []) {
+  for (const pub of [...(publicRows || []), ...(cxReleasesRows || []), ...(coldRushRows || [])]) {
     const norm = normalizeFormRow(pub);
     if (!norm.userDeleted) map.set(norm.id, norm);
   }
@@ -206,9 +213,9 @@ export async function fetchLabelStatsSummary(env = {}) {
   const [{ artists }, { items: releases }, smartLinks, cxLinks, verifications] = await Promise.all([
     fetchLabelArtists(env),
     fetchUnifiedReleases(env),
-    safeSelect(env, "smart_links", { select: "id,views_count,clicks_count,presaves_count,deleted_at", limit: "300" }),
-    safeSelect(env, "cxrner_links", { select: "id,views,clicks", limit: "300" }),
-    safeSelect(env, "cxrner_artist_verifications", { select: "id,status", limit: "200" })
+    safeSelect(env, "smart_links", { select: "*", limit: "300" }),
+    safeSelect(env, "cxrner_links", { select: "*", limit: "300" }),
+    safeSelect(env, "cxrner_artist_verifications", { select: "*", limit: "200" })
   ]);
 
   const nowMs = Date.now();
@@ -247,7 +254,12 @@ export async function fetchLabelStatsSummary(env = {}) {
     smartLinksCount: activeSmart.length + (cxLinks || []).length,
     totalLinkViews,
     totalLinkClicks,
-    pendingVerifications: pendingVerif
+    pendingVerifications: pendingVerif,
+    allReadsEmpty:
+      artists.length === 0 &&
+      releases.length === 0 &&
+      activeSmart.length === 0 &&
+      (cxLinks || []).length === 0
   };
 }
 
@@ -536,7 +548,18 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
             ["Клики по площадкам", formatNumber(stats.totalLinkClicks)],
             ["Заявки на верификацию", String(stats.pendingVerifications)]
           ])
-        ])
+        ]),
+        ...(stats.allReadsEmpty
+          ? [
+              "",
+              (() => {
+                const lastDbErr = getSystemState().recentErrors.find((e) => e.scope === "cxrner_db");
+                return lastDbErr
+                  ? `⚠️ <b>БД ответила ошибкой:</b> <code>${esc(lastDbErr.message.slice(0, 140))}</code>\n<i>Проверь, что в CXRNER_SUPABASE_SERVICE_ROLE_KEY указан service_role / sb_secret ключ, и открой Администрирование → Базы данных → Инспекция таблиц.</i>`
+                  : "⚠️ <b>Все таблицы вернули 0 записей.</b> Проверь в Администрирование → Базы данных → Инспекция таблиц, что указан ключ с правами чтения (service_role / sb_secret) и правильный URL проекта.";
+              })()
+            ]
+          : [])
       ].join("\n"),
       {
         replyMarkup: inlineKeyboard([

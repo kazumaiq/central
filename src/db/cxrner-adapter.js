@@ -1,3 +1,4 @@
+import { recordError } from "../state/store.js";
 import { IsolatedPostgrestClient } from "./base-client.js";
 
 /**
@@ -77,11 +78,16 @@ export class CxrnerDatabaseAdapter {
   constructor(env = {}) {
     // CXRNER DB is strictly Read-Only unless owner explicitly sets CXRNER_DB_WRITES_APPROVED="true"
     const writesApproved = String(env.CXRNER_DB_WRITES_APPROVED || "").toLowerCase() === "true";
+    this.lastError = "";
     this.client = new IsolatedPostgrestClient({
       projectCode: "cxrner",
       label: "CXRNER DB (Label Ecosystem)",
-      url: env.CXRNER_SUPABASE_URL,
-      key: env.CXRNER_SUPABASE_SERVICE_ROLE_KEY,
+      url: env.CXRNER_SUPABASE_URL || env.SUPABASE_URL,
+      key:
+        env.CXRNER_SUPABASE_SERVICE_ROLE_KEY ||
+        env.CXRNER_SUPABASE_KEY ||
+        env.SUPABASE_SERVICE_ROLE_KEY ||
+        env.SUPABASE_ANON_KEY,
       allowedTables: mergeAllowlist(env.CXRNER_ALLOWED_TABLES),
       writesApproved,
       fetchImpl: env.__supabaseFetch || null
@@ -105,7 +111,27 @@ export class CxrnerDatabaseAdapter {
     try {
       const rows = await this.client.select(table, query, timeoutMs);
       return Array.isArray(rows) ? rows : [];
-    } catch {
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+      // Retry without order/narrow column projection if schema column name differs (HTTP 400)
+      if (msg.includes("HTTP 400") && (query.order || (query.select && query.select !== "*"))) {
+        try {
+          const rows = await this.client.select(
+            table,
+            { select: "*", limit: query.limit || "250" },
+            timeoutMs
+          );
+          return Array.isArray(rows) ? rows : [];
+        } catch (err2) {
+          this.lastError = String(err2?.message || err2 || msg);
+          recordError("cxrner_db", `${table}: ${this.lastError}`);
+          return null;
+        }
+      }
+      if (!msg.includes("HTTP 404")) {
+        this.lastError = msg;
+        recordError("cxrner_db", `${table}: ${msg}`);
+      }
       return null;
     }
   }

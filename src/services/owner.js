@@ -471,11 +471,16 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     await answerCallbackQuery(env, queryId, "Проверяю базы данных…");
     const [cxPing, pwPing] = await Promise.all([
       pingDatabase(env, "cxrner", [
-        "cxrner_public_releases",
         "cxrner_forms",
+        "cxrner_public_releases",
+        "cxrner_releases",
+        "releases_config",
+        "artists_config",
         "cxrner_artist_profiles",
         "cxrner_telegram_profiles",
-        "smart_links"
+        "cxrner_profiles",
+        "smart_links",
+        "cxrner_links"
       ]),
       pingDatabase(env, "personal", ["personal_items", "central_audit_log"])
     ]);
@@ -484,7 +489,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
       if (!res.configured) return `⚪ <b>${title}:</b> не привязана`;
       if (!res.reachable) return `🔴 <b>${title}:</b> недоступна (${esc(res.error)})`;
       const tblLines = (res.tableStats || []).map((t) =>
-        t.ok ? `  ▫️ <code>${esc(t.table)}</code>: <b>${t.count}</b> зап.` : `  ▫️ <code>${esc(t.table)}</code>: нет таблицы`
+        t.ok ? `  ▫️ <code>${esc(t.table)}</code>: <b>${t.count}</b> зап.` : `  ▫️ <code>${esc(t.table)}</code>: ${esc(t.error || "нет таблицы")}`
       );
       return [
         `🟢 <b>${title}:</b> чтение OK (${esc(formatLatency(res.latencyMs))})`,

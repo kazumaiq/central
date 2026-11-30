@@ -105,13 +105,21 @@ export class IsolatedPostgrestClient {
     }
   }
 
+  isJwtKey() {
+    return /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(this.key);
+  }
+
   buildHeaders(extra = {}) {
-    return {
+    const headers = {
       apikey: this.key,
-      authorization: `Bearer ${this.key}`,
       accept: "application/json",
       ...extra
     };
+    // Legacy Supabase keys are JWTs (eyJ...); modern sb_secret_/sb_publishable_ keys must ONLY use apikey header
+    if (this.isJwtKey()) {
+      headers.authorization = `Bearer ${this.key}`;
+    }
+    return headers;
   }
 
   async select(table, query = {}, timeoutMs = 8000) {
@@ -278,11 +286,9 @@ export class IsolatedPostgrestClient {
       const rootUrl = new URL("/rest/v1/", this.origin);
       const response = await this.fetchImpl(rootUrl, {
         method: "GET",
-        headers: {
-          apikey: this.key,
-          authorization: `Bearer ${this.key}`,
+        headers: this.buildHeaders({
           accept: "application/openapi+json, application/json"
-        },
+        }),
         signal: AbortSignal.timeout(6000)
       });
 

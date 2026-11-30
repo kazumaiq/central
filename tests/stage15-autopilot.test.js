@@ -169,3 +169,56 @@ test("Stage 15: Owner can control autopilot (toggle, frequency, focus, trigger n
   await cb("ap:home", { id: 999, username: "guest" });
   assert.equal(calls.filter((c) => c.method === "editMessageText").length, 0);
 });
+
+
+import { IsolatedPostgrestClient } from "../src/db/base-client.js";
+import { CxrnerDatabaseAdapter } from "../src/db/cxrner-adapter.js";
+
+test("Stage 15: Supabase client supports modern sb_secret_ keys (no Bearer) and legacy JWT keys (with Bearer) + HTTP 400 fallback", async () => {
+  const seenHeaders = [];
+  const modern = new IsolatedPostgrestClient({
+    projectCode: "cxrner",
+    label: "CXRNER",
+    url: "https://example.supabase.co",
+    key: "sb_secret_test_key_12345",
+    allowedTables: ["cxrner_forms"],
+    fetchImpl: async (_url, opts) => {
+      seenHeaders.push(opts.headers);
+      return new Response(JSON.stringify([{ id: "1" }]), { status: 200 });
+    }
+  });
+  await modern.select("cxrner_forms", { select: "*", limit: "5" });
+  assert.equal(seenHeaders[0].apikey, "sb_secret_test_key_12345");
+  assert.equal(seenHeaders[0].authorization, undefined, "sb_secret_ key must NOT send Authorization: Bearer");
+
+  const legacy = new IsolatedPostgrestClient({
+    projectCode: "cxrner",
+    label: "CXRNER",
+    url: "https://example.supabase.co",
+    key: "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig123",
+    allowedTables: ["cxrner_forms"],
+    fetchImpl: async (_url, opts) => {
+      seenHeaders.push(opts.headers);
+      return new Response(JSON.stringify([{ id: "1" }]), { status: 200 });
+    }
+  });
+  await legacy.select("cxrner_forms", { select: "*", limit: "5" });
+  assert.ok(seenHeaders[1].authorization?.startsWith("Bearer eyJ"));
+
+  // HTTP 400 fallback when order column does not exist
+  let attempts = 0;
+  const adapter = new CxrnerDatabaseAdapter({
+    CXRNER_SUPABASE_URL: "https://example.supabase.co",
+    CXRNER_SUPABASE_SERVICE_ROLE_KEY: "sb_secret_test_key_12345",
+    __supabaseFetch: async (url) => {
+      attempts++;
+      if (String(url).includes("order=")) {
+        return new Response(JSON.stringify({ message: "column created_at does not exist" }), { status: 400 });
+      }
+      return new Response(JSON.stringify([{ id: "r1", artist: "Neimeks", title: "Track" }]), { status: 200 });
+    }
+  });
+  const rows = await adapter.safeSelect("cxrner_forms", { select: "*", order: "created_at.desc", limit: "10" });
+  assert.equal(attempts, 2);
+  assert.equal(rows.length, 1);
+});
