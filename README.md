@@ -1,23 +1,28 @@
-# CXRNER CENTRAL 2.0
+# CXRNER CENTRAL 2.0 — AI Marketing Director & Content Studio
 
-AI-центр управления независимым музыкальным лейблом **CXRNER MUSIC** на базе Cloudflare Workers, Telegram Bot API, Gemini API и двух изолированных баз Supabase.
+Интеллектуальный центр управления контентом, маркетингом, ростом аудитории и каталогом музыкального лейбла **CXRNER MUSIC** (`https://t.me/cxrnermusic`, владелец `@kazumaiq`).
 
-## Архитектура и модули
+## Ключевые модули
 
-- **Runtime:** Cloudflare Workers Free (`POST /telegram/webhook` с мгновенным ACK и фоновой обработкой через `ctx.waitUntil`)
-- **Telegram UX/UI:** Dark Premium интерфейс с централизованным конструктором inline-клавиатур, навигационным стеком (`Назад` / `Главное меню`), защитой от повторных нажатий и `editMessageText`
-- **Модули системы:**
-  - `👑 OWNER PANEL` (`src/services/owner.js`) — доступ строго для владельца (`881379104`): System Overview, AI Management, Database Management, Bot Management и подтверждение чувствительных операций
-  - `🧠 AI Assistant` (`src/ai/gemini.js`, `src/ai/context.js`, `src/services/ai-assistant.js`) — память диалога, разделение системных инструкций и контекстов, выборочное чтение БД, защита от prompt injection и авто-fallback моделей
-  - `✍️ Content Studio` (`src/services/content.js`) — 10 форматов постов для канала CXRNER MUSIC + обязательный **Preview Workflow** и двухэтапное подтверждение публикации владельцем
-  - `🎵 CXRNER MUSIC DB` (`src/services/cxrner.js`) — артисты, релизы, коды UPC, очередь модерации, смарт-ссылки и расчёт роялти **70/30**
-  - `👤 Personal Workspace` (`src/services/personal.js`) — изолированная база владельца (проекты, задачи, заметки, идеи, планы, напоминания, процессы)
-  - `🎨 Design Studio` (`src/services/design.js`) — концепты обложек 3000×3000, видеошотов, брендинга и готовые EN-промпты без платных API
-  - `📊 Analytics` (`src/services/analytics.js`) — честная сводка по реальным данным подключённых сервисов
+- **📝 Контент и публикации (`src/services/content.js`, `src/services/link-parser.js`)**:
+  - Автоматический разбор ссылок **Spotify, Яндекс Музыка, VK Music, SoundCloud, YouTube, YouTube Music, Apple Music, Deezer, CXRNER LINK** без выдумывания метаданных.
+  - **16 форматов публикаций** в фирменном **Brand Voice CXRNER MUSIC** (`src/ai/brand-voice.js`), изученном на 546 реальных постах `@cxrnermusic`.
+  - Конструктор **Пятничного дропа** со сбором нескольких ссылок подряд в единую подборку.
+  - 3 варианта заголовка, управление обложкой (`sendPhoto`), проверка ссылок, обязательный предпросмотр и публикация строго после подтверждения владельца с выдачей прямой ссылки на пост `https://t.me/cxrnermusic/<id>`.
+- **📈 Рост и маркетинг (`src/services/growth.js`, `src/services/channel-audit.js`)**:
+  - Полный исторический (546 постов) + live-аудит канала `@cxrnermusic` и пакет оптимизации (Bio, Закреп-навигатор, пост перезапуска).
+  - Система **Artist Acquisition** (скаутинг, воронка в `@moder_cxrner_bot`, A&R DM-скрипты без спама, реферальная программа резидентов).
+  - Белые органические механики **Audience Growth**.
+- **📅 Контент-календарь на 30 дней (`src/services/calendar.js`)**:
+  - Готовый пошаговый план на 30 дней (дата, формат, тема, цель, ЦА, готовый текст, CTA, ожидаемый результат) с переносом любого дня в черновик в 1 клик.
+- **📊 Аналитика (`src/services/analytics.js`)**:
+  - Live-метрики `@cxrnermusic` (подписчики, просмотры, реакции), разделение открытых данных Telegram и БД, еженедельный AI-отчёт директора по 5 ключевым вопросам.
+- **🎧 Артисты и релизы (`src/services/cxrner.js`, `src/services/catalog-fallback.js`)**:
+  - Готовая интеграция с Supabase + временный каталог-адаптер реальных резидентов лейбла, роялти-калькулятор **70/30**.
+- **🧠 AI Core (`src/ai/gemini.js`, `src/ai/openrouter.js`)**:
+  - Основной провайдер **Google Gemini API** с возможностью мгновенного переключения на **OpenRouter** в `👑 Панели владельца`.
 
-## Локальная разработка и проверка
-
-Требования: Node.js 22+ и npm.
+## Проверка и запуск
 
 ```bash
 npm install
@@ -26,12 +31,4 @@ npm test
 npm run dev
 ```
 
-Никогда не добавляйте реальные токены и ключи в Git.
-
-## Production Deployment
-
-Деплой выполняется автоматически через **Cloudflare Workers Builds** при обновлении ветки `main` (либо вручную через `npm run deploy`).
-
-Для личной базы владельца выполните миграцию `supabase/migrations/001_personal_workspace.sql` в SQL Editor проекта **Personal Supabase**.
-
-Подробности: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md) и [docs/SETUP.md](docs/SETUP.md).
+Все секреты передаются исключительно через переменные окружения Cloudflare Workers Secrets.

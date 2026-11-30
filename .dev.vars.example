@@ -3,14 +3,16 @@ TELEGRAM_BOT_TOKEN=
 TELEGRAM_WEBHOOK_SECRET=
 SETUP_SECRET=
 ADMIN_TELEGRAM_IDS=881379104
-TELEGRAM_CHANNEL_ID=
+TELEGRAM_CHANNEL_ID=@cxrnermusic
 
-# Gemini
+# AI Providers (Gemini primary; OpenRouter optional switchable/fallback)
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
 GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
+OPENROUTER_API_KEY=
+OPENROUTER_MODEL=google/gemini-2.5-flash
 
-# CXRNER Supabase project
+# CXRNER Supabase project (optional on initial stage — catalog adapter works automatically)
 CXRNER_SUPABASE_URL=
 CXRNER_SUPABASE_SERVICE_ROLE_KEY=
 
@@ -18,6 +20,6 @@ CXRNER_SUPABASE_SERVICE_ROLE_KEY=
 PERSONAL_SUPABASE_URL=
 PERSONAL_SUPABASE_SERVICE_ROLE_KEY=
 
-# Optional extra comma-separated allowlists (core reviewed tables are enabled by default)
+# Optional extra comma-separated allowlists
 CXRNER_ALLOWED_TABLES=
 PERSONAL_ALLOWED_TABLES=
