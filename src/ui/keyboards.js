@@ -80,39 +80,35 @@ export function cxrnerHubKeyboard() {
   ]);
 }
 
-export function contentStudioKeyboard({ hasDrafts = false } = {}) {
-  const rows = [
-    [btn("🚀 Анонс релиза", "cs:new:release"), btn("🔥 Пятничный дроп", "cs:new:friday")],
-    [btn("🏆 Поздравление артиста", "cs:new:congrats"), btn("📊 Результаты недели", "cs:new:weekly")],
-    [btn("📰 Новости лейбла", "cs:new:news"), btn("🎤 Промо артиста", "cs:new:promo")],
-    [btn("📢 Объявление", "cs:new:announce"), btn("🎁 Конкурс", "cs:new:contest")],
-    [btn("🎹 Sample Battle", "cs:new:sample_battle"), btn("🎧 DEMO BATTLE", "cs:new:demo_battle")]
-  ];
-  if (hasDrafts) {
-    rows.push([btn("🗂 Мои черновики", "cs:drafts")]);
-  }
-  rows.push(navRow("nav:back"));
-  return inlineKeyboard(rows);
+export function contentStudioKeyboard() {
+  return inlineKeyboard([
+    [btn("🔗 Создать пост по ссылке", "cs:link")],
+    [btn("🔥 Пятничный дроп", "cs:friday"), btn("🎤 Промо артиста", "cs:new:artist_intro")],
+    [btn("📅 Контент-календарь", "cal:home"), btn("📚 Все 16 форматов", "cs:formats:0")],
+    [btn("📝 Черновики", "cs:drafts"), btn("📢 История публикаций", "cs:history")],
+    navRow("nav:back")
+  ]);
 }
 
 export function contentPreviewKeyboard(draftId, { isOwnerUser = false } = {}) {
   const rows = [
-    [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("✏️ Редактировать", `cs:edt:${draftId}`)],
-    [btn("🔄 Перегенерировать", `cs:reg:${draftId}`), btn("📋 Копировать", `cs:cpy:${draftId}`)]
+    [btn("✏️ Изменить текст", `cs:edt:${draftId}`), btn("🎨 Дизайн", `cs:dsn:${draftId}`)],
+    [btn("🔄 Другой вариант", `cs:reg:${draftId}`), btn("🔗 Изменить ссылку", `cs:lnk:${draftId}`)],
+    [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("📋 Копировать", `cs:cpy:${draftId}`)]
   ];
   if (isOwnerUser) {
-    rows.push([btn("📤 Опубликовать", `cs:pub:ask:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]);
+    rows.push([btn("✅ Опубликовать", `cs:pub:ask:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]);
   } else {
     rows.push([btn("❌ Отменить", `cs:del:${draftId}`)]);
   }
-  rows.push([btn("✍️ В Content Studio", "cs:home"), btn("🏠 Главное меню", "nav:home")]);
+  rows.push([btn("📝 Контент и публикации", "cs:home"), btn("🏠 Главное меню", "nav:home")]);
   return inlineKeyboard(rows);
 }
 
 export function contentPublishConfirmKeyboard(draftId) {
   return inlineKeyboard([
-    [btn("✅ Подтвердить публикацию", `cs:pub:ok:${draftId}`)],
-    [btn("⬅️ Назад к черновику", `cs:prv:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]
+    [btn("🚀 Подтвердить публикацию", `cs:pub:ok:${draftId}`)],
+    [btn("⬅️ Назад к превью", `cs:prv:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]
   ]);
 }
 

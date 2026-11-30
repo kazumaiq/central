@@ -1,5 +1,12 @@
+import { buildBrandVoiceSystemPrompt, CONTENT_FORMATS } from "../ai/brand-voice.js";
 import { generateReply } from "../ai/gemini.js";
 import { fetchUnifiedReleases } from "./cxrner.js";
+import {
+  analyzeMusicLink,
+  extractUrls,
+  recommendFormatForLink,
+  validateHttpUrl
+} from "./link-parser.js";
 import {
   checkRateLimit,
   consumeIdempotencyKey,
@@ -9,19 +16,25 @@ import {
   clearActiveFlow,
   deleteDraft,
   getDraft,
+  getSession,
   getSettings,
   getSystemState,
   listDraftsForUser,
+  listPublishedPosts,
   navigateTo,
   recordEvent,
+  recordGeneration,
+  recordPublishedPost,
   saveDraft,
   setActiveFlow
 } from "../state/store.js";
 import {
   answerCallbackQuery,
+  buildPublishedPostUrl,
   editMessageText,
   sendChatAction,
-  sendMessage
+  sendMessage,
+  sendPhoto
 } from "../telegram/api.js";
 import {
   btn,
@@ -29,134 +42,495 @@ import {
   contentPublishConfirmKeyboard,
   contentStudioKeyboard,
   inlineKeyboard,
-  navRow
+  navRow,
+  urlBtn
 } from "../ui/keyboards.js";
 import { esc, renderCard, renderHeader } from "../ui/theme.js";
-import { generateShortId, truncate } from "../utils/format.js";
+import { generateShortId, stripHtml, truncate } from "../utils/format.js";
 
-export const CONTENT_SYSTEM_INSTRUCTION = [
-  "Ты — шеф-редактор и креативный копирайтер официального Telegram-канала музыкального лейбла CXRNER MUSIC.",
-  "Пиши живым, плотным, современным музыкальным языком (дарк-электроника, фонк, трэп, инди-сцена, андеграунд и большие стриминговые релизы).",
-  "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНЫ шаблонные GPT-клише и вода: не пиши фразы «В мире музыки», «Рады представить вашему вниманию», «Погрузитесь в уникальную атмосферу», «Не упустите шанс», «Настоящий шедевр».",
-  "Структура поста: цепляющий заголовок в первой строке, короткие читаемые абзацы с воздухом, точные акценты эмодзи (1–4 на пост, без мусора), список артистов/треков при необходимости, чёткий призыв к действию (CTA) и уместные хэштеги в конце (не более 3).",
-  "Возвращай ТОЛЬКО готовый текст поста для публикации в Telegram без вводных комментариев от себя."
-].join("\n");
-
+// Backward-compatible alias + full 16 formats registry
 export const POST_TEMPLATES = {
-  release: {
-    icon: "🚀",
-    title: "Анонс релиза",
-    hint: "Укажи артиста, название трека/альбома, жанр, дату или смарт-ссылку (например: Neimeks — The Sadness of Reality, дарк-фонк, уже в сети, link.cxrnermusic.com/sadness).",
-    blueprint: "Сделай мощный пост релиза (OUT NOW или Pre-save): цепкий заголовок ARIST — TITLE, коротко про саунд и вайб без клише, блок ссылки на прослушивание и призыв поддержать артиста реакцией."
-  },
-  friday: {
-    icon: "🔥",
-    title: "Пятничный дроп",
-    hint: "Перечисли релизы этой пятницы (артист — трек) и главную тему дропа.",
-    blueprint: "Оформи фирменный пост «ПЯТНИЧНЫЙ ДРОП CXRNER MUSIC»: энергичное вступление, чёткий нумерованный/маркированный список свежих треков недели (Артист — Название), призыв написать в комментариях фаворита недели."
-  },
-  congrats: {
-    icon: "🏆",
-    title: "Поздравление артиста",
-    hint: "Кого поздравляем и с каким достижением (например: UNXPLXYA пробил 400 000 слушателей в месяц на Яндекс Музыке / попадание в редакционный плейлист).",
-    blueprint: "Напиши искренний, уважительный пост-поздравление резидента лейбла с конкретной цифрой или достижением. Подчеркни труд артиста и поддержку комьюнити CXRNER MUSIC."
-  },
-  weekly: {
-    icon: "📊",
-    title: "Результаты недели",
-    hint: "Напиши ключевые итоги недели: сколько релизов вышло, рекорды по стримам, плейлисты, новости экосистемы.",
-    blueprint: "Собери динамичный дайджест итогов недели CXRNER MUSIC: короткие буллиты с фактами и цифрами, выделение главных хайлайтов и заряд на следующую неделю."
-  },
-  news: {
-    icon: "📰",
-    title: "Новости лейбла",
-    hint: "Опиши новость: обновление CXRNER LINK / личного кабинета / новые условия промо / партнёрство.",
-    blueprint: "Оформи новостной пост лейбла: информативный заголовок, суть обновления по пунктам (что изменилось и какая польза для артистов), ссылка или инструкция куда зайти."
-  },
-  promo: {
-    icon: "🎤",
-    title: "Промо артиста",
-    hint: "Имя артиста, его жанр, слушатели/топовые треки и фишка звучания.",
-    blueprint: "Создай пост-профайл резидента CXRNER MUSIC (Artist Spotlight): кто это, чем цепляет его звук, какие треки включить первыми и ссылки на площадки."
-  },
-  announce: {
-    icon: "📢",
-    title: "Объявления",
-    hint: "Суть важного объявления (дедлайны отгрузки перед праздниками, график модерации, приём демо в @moder_cxrner_bot).",
-    blueprint: "Напиши чёткое, структурное организационное объявление для артистов лейбла: сразу главное, сроки/правила списком и куда обращаться (@moder_cxrner_bot / @kazumaiq)."
-  },
-  contest: {
-    icon: "🎁",
-    title: "Конкурсы",
-    hint: "Призы (например: бесплатная обложка, спец-промо, CXP в CXRNER DROP), условия участия и дата итогов.",
-    blueprint: "Создай драйвовый конкурсный пост: что разыгрываем, прозрачные правила участия в 2–3 шага, дедлайн подведения итогов и призыв включаться прямо сейчас."
-  },
-  sample_battle: {
-    icon: "🎹",
-    title: "Sample Battle",
-    hint: "Укажи тему/сэмпл-пак, BPM/жанровые рамки (если есть), дедлайн сдачи битов и награду победителю.",
-    blueprint: "Оформи анонс «CXRNER SAMPLE BATTLE»: жёсткая продюсерская подача, правила работы с сэмплом, дедлайн приёма работ, как оцениваем и что забирает победитель (релиз на лейбле / промо / приз)."
-  },
-  demo_battle: {
-    icon: "🎧",
-    title: "DEMO BATTLE",
-    hint: "Дата/время проведения, куда кидать треки на разбор, кто в жюри и главный приз лучшего демо.",
-    blueprint: "Оформи анонс «CXRNER DEMO BATTLE»: живой вызов для артистов и битмейкеров, формат отбора, куда отправлять демо, критерии оценки звука и награда победителю баттла."
-  }
+  ...CONTENT_FORMATS,
+  friday: CONTENT_FORMATS.friday_drop,
+  weekly: CONTENT_FORMATS.stream_results,
+  promo: CONTENT_FORMATS.artist_intro
 };
 
-async function runPostGeneration({ templateKey, brief, extraInstruction = "", env, userId }) {
-  const tpl = POST_TEMPLATES[templateKey] || POST_TEMPLATES.release;
+export const CONTENT_SYSTEM_INSTRUCTION = buildBrandVoiceSystemPrompt(
+  "Создавай готовые публикации для Telegram-канала @cxrnermusic с идеальной Telegram HTML-разметкой."
+);
+
+/**
+ * Sanitizes AI output to ensure only valid Telegram HTML tags remain,
+ * converting stray Markdown (**bold**) if the model emitted any.
+ */
+export function normalizeTelegramPostHtml(raw = "") {
+  let text = String(raw || "")
+    .replace(/^```(?:html)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .trim();
+
+  // Strip unsupported HTML tags while keeping b, i, u, s, code, pre, blockquote, a
+  text = text.replace(/<\/?([a-zA-Z0-9-]+)(\s[^>]*)?>/g, (full, tag, attrs = "") => {
+    const t = tag.toLowerCase();
+    if (["b", "strong", "i", "em", "u", "s", "code", "pre", "blockquote"].includes(t)) {
+      return full.startsWith("</") ? `</${t === "strong" ? "b" : t === "em" ? "i" : t}>` : `<${t === "strong" ? "b" : t === "em" ? "i" : t}>`;
+    }
+    if (t === "a") {
+      if (full.startsWith("</")) return "</a>";
+      const hrefMatch = attrs.match(/href=["']([^"']+)["']/i);
+      const valid = hrefMatch ? validateHttpUrl(hrefMatch[1]) : null;
+      return valid ? `<a href="${valid}">` : "";
+    }
+    return "";
+  });
+
+  return text.trim();
+}
+
+function parseHeadlinesAndPost(aiRaw = "", fallbackUrl = "") {
+  const raw = String(aiRaw || "").trim();
+  const headlines = [];
+
+  const hlBlockMatch = raw.match(/===HEADLINES===([\s\S]*?)===POST===([\s\S]*)$/i);
+  let postPart = raw;
+
+  if (hlBlockMatch) {
+    const hlLines = hlBlockMatch[1]
+      .split("\n")
+      .map((l) => l.replace(/^\d+[.)]\s*/, "").trim())
+      .filter(Boolean);
+    headlines.push(...hlLines.slice(0, 3));
+    postPart = hlBlockMatch[2].trim();
+  }
+
+  let normalizedPost = normalizeTelegramPostHtml(postPart);
+
+  // Ensure the primary link is present if provided and not already linked
+  if (fallbackUrl && !normalizedPost.includes(fallbackUrl)) {
+    normalizedPost = `${normalizedPost}\n\n🔗 <a href="${fallbackUrl}">Слушать / Открыть релиз</a>`;
+  }
+
+  if (headlines.length === 0) {
+    const firstLine = stripHtml(normalizedPost.split("\n")[0] || "").trim();
+    if (firstLine) {
+      headlines.push(
+        firstLine,
+        `🔥 ${firstLine.replace(/^[^\p{L}\p{N}]+/u, "")}`,
+        `⚡ CXRNER MUSIC: ${firstLine.replace(/^[^\p{L}\p{N}]+/u, "")}`
+      );
+    }
+  }
+
+  return {
+    headlines: headlines.slice(0, 3),
+    postHtml: normalizedPost
+  };
+}
+
+export async function generateStructuredPost({
+  formatKey,
+  brief,
+  primaryUrl = "",
+  extraInstruction = "",
+  env,
+  userId
+}) {
+  const tpl = POST_TEMPLATES[formatKey] || CONTENT_FORMATS.release;
   const prompt = [
-    `Формат публикации: ${tpl.title}.`,
-    `Редакционная задача: ${tpl.blueprint}`,
-    `Вводные данные от владельца:\n${brief}`,
-    ...(extraInstruction ? [`Правки / пожелания к этой версии:\n${extraInstruction}`] : [])
+    `Формат публикации: ${tpl.title} (#${tpl.num || 1}).`,
+    `Задача: ${tpl.blueprint}`,
+    `Проверенные входные данные:\n${brief}`,
+    ...(primaryUrl ? [`Основная ссылка публикации (обязательно встрой кликабельно через <a href="${primaryUrl}">...</a>): ${primaryUrl}`] : []),
+    ...(extraInstruction ? [`Дополнительные указания владельца:\n${extraInstruction}`] : []),
+    "",
+    "Верни ответ СТРОГО в двух секциях:",
+    "===HEADLINES===",
+    "1. Вариант заголовка 1",
+    "2. Вариант заголовка 2",
+    "3. Вариант заголовка 3",
+    "===POST===",
+    "Готовый текст поста в Telegram HTML-разметке (первая строка — лучший жирный заголовок <b>...</b>)."
   ].join("\n\n");
 
-  return generateReply(prompt, env, {
+  const aiReply = await generateReply(prompt, env, {
     userId,
     systemInstructionOverride: CONTENT_SYSTEM_INSTRUCTION,
-    temperature: 0.78,
-    maxOutputTokens: 1100,
+    temperature: 0.74,
+    maxOutputTokens: 1400,
     skipHistory: true,
     isInternalTask: true
   });
+
+  const parsed = parseHeadlinesAndPost(aiReply, primaryUrl);
+  recordGeneration({
+    userId: String(userId || ""),
+    formatKey: tpl.id || formatKey,
+    brief: truncate(brief, 180),
+    primaryUrl
+  });
+
+  return parsed;
 }
 
 export function buildContentHomeView(userId) {
   const drafts = listDraftsForUser(userId);
+  const published = listPublishedPosts();
+  const basket = getSession(userId).fridayDropBasket || [];
+
   return {
     text: [
-      renderHeader("Content Studio", "Редакция и генератор постов Telegram-канала CXRNER MUSIC"),
+      renderHeader("Контент и публикации", "AI Content Studio · @cxrnermusic"),
       renderCard([
-        "▫️ <b>10 форматов:</b> от пятничных дропов до Sample Battle и DEMO BATTLE",
-        "▫️ <b>Фирменный голос:</b> современная музыкальная подача без шаблонного GPT-текста",
-        "▫️ <b>Безопасная публикация:</b> обязательный предпросмотр и двухэтапное подтверждение владельца",
-        `▫️ <b>Активных черновиков:</b> ${drafts.length}`
+        "▫️ <b>Пост по ссылке:</b> отправь ссылку Spotify, Яндекс, VK, SoundCloud, YouTube, Apple или Deezer прямо в чат или через кнопку ниже",
+        `▫️ <b>Пятничный дроп:</b> в корзине подборки <b>${basket.length}</b> трек(ов)`,
+        `▫️ <b>Черновики:</b> ${drafts.length} · <b>Опубликовано за сессию:</b> ${published.length}`,
+        "▫️ <b>16 форматов</b> в фирменном Brand Voice CXRNER MUSIC"
       ]),
-      "Выбери формат поста:"
+      "Выбери действие или просто пришли ссылку на релиз:"
     ].join("\n"),
-    replyMarkup: contentStudioKeyboard({ hasDrafts: drafts.length > 0 })
+    replyMarkup: contentStudioKeyboard()
+  };
+}
+
+export function buildAllFormatsView(page = 0) {
+  const all = Object.values(CONTENT_FORMATS);
+  const perPage = 8;
+  const totalPages = Math.ceil(all.length / perPage);
+  const p = Math.max(0, Math.min(page, totalPages - 1));
+  const slice = all.slice(p * perPage, (p + 1) * perPage);
+
+  const rows = [];
+  for (let i = 0; i < slice.length; i += 2) {
+    rows.push(
+      slice.slice(i, i + 2).map((f) => btn(`${f.icon} ${f.shortTitle}`, `cs:new:${f.id}`))
+    );
+  }
+
+  const pag = [];
+  if (p > 0) pag.push(btn("⬅️ Форматы 1–8", `cs:formats:${p - 1}`));
+  if (p + 1 < totalPages) pag.push(btn("Форматы 9–16 ➡️", `cs:formats:${p + 1}`));
+  if (pag.length) rows.push(pag);
+  rows.push(navRow("cs:home"));
+
+  const listLines = slice.map((f) => `${f.num}. ${f.icon} <b>${esc(f.title)}</b>`);
+
+  return {
+    text: [
+      renderHeader("16 форматов контента", `Выбор рубрики CXRNER MUSIC · Стр. ${p + 1}/${totalPages}`),
+      renderCard(listLines),
+      "Выбери формат публикации:"
+    ].join("\n"),
+    replyMarkup: inlineKeyboard(rows)
+  };
+}
+
+export function buildFridayDropBasketView(userId) {
+  const basket = getSession(userId).fridayDropBasket || [];
+  const lines =
+    basket.length > 0
+      ? basket.map(
+          (item, i) =>
+            `<b>${i + 1}. ${esc(item.artist || "Артист")} — ${esc(item.title || "Релиз")}</b>\n   🔗 ${esc(item.platform)}: <code>${esc(truncate(item.url, 48))}</code>`
+        )
+      : [
+          "Корзина пятничного дропа пуста.",
+          "Отправляй ссылки на релизы <b>по одной подряд или сразу списком</b> прямо в чат!"
+        ];
+
+  const rows = [];
+  if (basket.length > 0) {
+    rows.push([btn(`🔥 Сформировать пост дропа (${basket.length})`, "cs:friday:build")]);
+    rows.push([btn("🧹 Очистить подборку", "cs:friday:clear")]);
+  }
+  rows.push([btn("⚡ Подтянуть релизы из каталога", "cs:auto:friday_drop")]);
+  rows.push(navRow("cs:home"));
+
+  return {
+    text: [
+      renderHeader("🔥 Пятничный дроп", "Сборщик единой релизной подборки недели"),
+      renderCard(lines),
+      "Кидай следующую ссылку в чат (можно с пометкой <code>Артист — Трек, жанр https://...</code>) или нажми <b>Сформировать пост дропа</b>:"
+    ].join("\n"),
+    replyMarkup: inlineKeyboard(rows)
   };
 }
 
 export function buildDraftPreviewScreen(draft, userId, env = {}) {
-  const tpl = POST_TEMPLATES[draft.templateKey] || POST_TEMPLATES.release;
+  const tpl = POST_TEMPLATES[draft.templateKey] || CONTENT_FORMATS.release;
   const owner = isOwner(userId, env);
-  const statusLine =
-    draft.status === "published"
-      ? "🟢 Статус: Опубликовано в канал"
-      : "🟡 Статус: Черновик (ожидает проверки)";
+  const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
+
+  const metaBadges = [
+    draft.status === "published" ? "🟢 Опубликовано" : "🟡 Черновик (ждёт подтверждения)",
+    hasMedia ? "🖼 С обложкой" : "📝 Текстовый пост",
+    ...(draft.platform ? [`🎵 ${draft.platform}`] : [])
+  ].join(" · ");
 
   return {
     text: [
-      renderHeader(`Предпросмотр · ${tpl.title}`, statusLine),
-      renderCard([esc(draft.text)]),
-      "Проверь текст перед публикацией или скопируй его в один клик:"
+      renderHeader(`Предпросмотр · ${tpl.title}`, metaBadges),
+      draft.text,
+      "━━━━━━━━━━━━━━━━━━━━",
+      hasMedia
+        ? "<i>🖼 Обложка прикреплена и будет опубликована вместе с постом (нажми «👁 Предпросмотр» для проверки фото-поста).</i>"
+        : "<i>Управляй текстом, заголовками, обложкой и ссылкой кнопками ниже:</i>"
     ].join("\n"),
     replyMarkup: contentPreviewKeyboard(draft.id, { isOwnerUser: owner })
   };
+}
+
+export function buildDraftDesignView(draft) {
+  const headlines = Array.isArray(draft.headlines) ? draft.headlines : [];
+  const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
+
+  const hlLines =
+    headlines.length > 0
+      ? headlines.map((h, i) => `<b>${i + 1}.</b> ${esc(h)}`)
+      : ["Варианты заголовков не заданы."];
+
+  const hlButtons = headlines.map((_, i) => btn(`Заголовок #${i + 1}`, `cs:hl:${i}:${draft.id}`));
+  const rows = [];
+  if (hlButtons.length > 0) rows.push(hlButtons);
+  rows.push([
+    btn("🖼 Загрузить / URL обложки", `cs:img:${draft.id}`),
+    ...(hasMedia ? [btn("🗑 Убрать обложку", `cs:imgrm:${draft.id}`)] : [])
+  ]);
+  rows.push([btn("⬅️ Назад к публикации", `cs:prv:${draft.id}`)]);
+
+  return {
+    text: [
+      renderHeader("🎨 Дизайн и заголовки", "Настройка визуала и первой строки поста"),
+      `<b>Обложка:</b> ${hasMedia ? "🟢 Прикреплена" : "⚪ Не прикреплена"}`,
+      "",
+      "<b>Альтернативные варианты заголовка:</b>",
+      renderCard(hlLines),
+      "Выбери заголовок в 1 клик или прикрепи обложку (можно прислать фото прямо в чат):"
+    ].join("\n"),
+    replyMarkup: inlineKeyboard(rows)
+  };
+}
+
+function applyHeadlineChoice(draft, idx) {
+  const chosen = draft.headlines?.[idx];
+  if (!chosen) return draft;
+  const lines = String(draft.text || "").split("\n");
+  lines[0] = `<b>${esc(stripHtml(chosen))}</b>`;
+  return saveDraft({ ...draft, text: lines.join("\n"), status: "draft" });
+}
+
+/**
+ * Handles 1 or more music links sent by the user (either from [Создать пост по ссылке],
+ * [Пятничный дроп] collector, or directly pasted in chat).
+ */
+export async function handleIncomingMusicLinks({
+  userId,
+  chatId,
+  text,
+  urls,
+  mode = "auto", // "auto" | "friday_collector"
+  env,
+  sendMessageFn
+}) {
+  const session = getSession(userId);
+
+  // Friday Drop collector mode: append validated links to basket
+  if (mode === "friday_collector") {
+    const waitMsg = await sendMessageFn(env, chatId, `🔍 Проверяю ссылк${urls.length > 1 ? "и" : "у"} для Пятничного дропа…`);
+    const nonUrlHint = text.replace(/https?:\/\/[^\s]+/gi, "").replace(/^[\s—–-]+|[\s—–-]+$/g, "").trim();
+
+    for (const u of urls) {
+      const meta = await analyzeMusicLink(u, env);
+      let artist = meta.artist;
+      let title = meta.title;
+
+      // Parse user-provided inline "Artist — Title" if metadata wasn't exposed by platform
+      if ((!artist || !title) && nonUrlHint && urls.length === 1) {
+        const parts = nonUrlHint.split(/\s+[-–—]\s+/);
+        if (parts.length >= 2) {
+          artist = artist || parts[0].trim();
+          title = title || parts.slice(1).join(" — ").trim();
+        } else {
+          title = title || nonUrlHint;
+        }
+      }
+
+      session.fridayDropBasket.push({
+        url: meta.url,
+        platform: meta.platform,
+        artist: artist || "Уточнить артиста",
+        title: title || "Уточнить название",
+        genre: meta.genre || "",
+        coverUrl: meta.coverUrl || "",
+        needsHint: !artist || !title
+      });
+    }
+
+    setActiveFlow(userId, { type: "friday_collector" });
+    const view = buildFridayDropBasketView(userId);
+    const missingNote = session.fridayDropBasket.some((i) => i.needsHint)
+      ? "\n\n⚠️ <i>По одной из ссылок площадка скрыла название — при необходимости подпиши текстом при генерации или отправляй в формате <code>Артист — Трек https://...</code>.</i>"
+      : "";
+    await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text + missingNote, {
+      replyMarkup: view.replyMarkup
+    });
+    return;
+  }
+
+  // Auto / Link-to-Post mode
+  const rl = checkRateLimit(userId, "ai");
+  if (!rl.allowed) {
+    await sendMessageFn(env, chatId, `⏳ Подожди ${rl.retryAfterSec} сек. перед новой генерацией.`);
+    return;
+  }
+
+  const waitMsg = await sendMessageFn(
+    env,
+    chatId,
+    "🔍 <b>Content Studio</b> · Анализирую ссылку и метаданные релиза…"
+  );
+  await sendChatAction(env, chatId, "typing");
+
+  const extraNotes = text.replace(/https?:\/\/[^\s]+/gi, "").trim();
+
+  // Multiple links in a single message -> auto-build Friday Drop / compilation
+  if (urls.length >= 2) {
+    const metas = await Promise.all(urls.slice(0, 10).map((u) => analyzeMusicLink(u, env)));
+    const incomplete = metas.filter((m) => !m.isComplete);
+
+    if (incomplete.length > 0 && extraNotes.length < 5) {
+      setActiveFlow(userId, {
+        type: "content_missing_meta",
+        metas,
+        formatKey: "friday_drop"
+      });
+      await editMessageText(
+        env,
+        chatId,
+        waitMsg?.result?.message_id,
+        [
+          renderHeader("Уточни названия релизов", "Часть площадок скрыла метаданные"),
+          `Проверено ссылок: <b>${metas.length}</b>, но для <b>${incomplete.length}</b> из них не удалось получить точное имя артиста и трека.`,
+          "",
+          "Я не выдумываю названия. Отправь список артистов и треков (по строкам), и я соберу единый пост со всеми твоими ссылками:"
+        ].join("\n"),
+        { replyMarkup: inlineKeyboard([navRow("cs:home")]) }
+      );
+      return;
+    }
+
+    const briefLines = metas.map(
+      (m, i) =>
+        `${i + 1}. ${m.artist || "Артист"} — ${m.title || "Трек"} | площадка: ${m.platform} | ссылка: ${m.url}${m.genre ? ` | жанр: ${m.genre}` : ""}`
+    );
+    if (extraNotes) briefLines.push(`\nКомментарий владельца:\n${extraNotes}`);
+
+    const generated = await generateStructuredPost({
+      formatKey: "friday_drop",
+      brief: briefLines.join("\n"),
+      env,
+      userId
+    });
+
+    const firstCover = metas.find((m) => m.coverUrl)?.coverUrl || "";
+    const draft = saveDraft({
+      id: generateShortId("dr"),
+      ownerId: String(userId),
+      templateKey: "friday_drop",
+      brief: briefLines.join("\n"),
+      headlines: generated.headlines,
+      text: generated.postHtml,
+      primaryUrl: metas[0]?.url || "",
+      coverUrl: firstCover,
+      photoFileId: "",
+      platform: "Мульти-подборка",
+      status: "draft"
+    });
+
+    clearActiveFlow(userId);
+    const view = buildDraftPreviewScreen(draft, userId, env);
+    await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
+      replyMarkup: view.replyMarkup
+    });
+    return;
+  }
+
+  // Single link flow
+  const meta = await analyzeMusicLink(urls[0], env);
+  const formatKey = recommendFormatForLink(meta, 1);
+
+  // Strict Anti-Hallucination check: if link metadata is unavailable and user gave no inline details, ask!
+  if (!meta.isComplete && extraNotes.length < 4) {
+    setActiveFlow(userId, {
+      type: "content_missing_meta",
+      metas: [meta],
+      formatKey
+    });
+
+    await editMessageText(
+      env,
+      chatId,
+      waitMsg?.result?.message_id,
+      [
+        renderHeader("Нужны данные по релизу", `${meta.platform} · Защита от выдумывания`),
+        `Ссылка проверена: <code>${esc(truncate(meta.url, 60))}</code>`,
+        `Не удалось автоматически прочитать: <b>${esc(meta.missingFields.join(", "))}</b>.`,
+        "",
+        "Напиши одной строкой <b>Артиста, Название и жанр/вайб</b> (например: <code>Neimeks — Paranoia Is Everywhere, дарк-фонк</code>), и я мгновенно соберу пост с этой ссылкой:"
+      ].join("\n"),
+      { replyMarkup: inlineKeyboard([navRow("cs:home")]) }
+    );
+    return;
+  }
+
+  const structuredBrief = [
+    `Платформа: ${meta.platform} (тип: ${meta.materialType})`,
+    ...(meta.artist ? [`Артист: ${meta.artist}`] : []),
+    ...(meta.title ? [`Название: ${meta.title}`] : []),
+    ...(meta.genre ? [`Жанр: ${meta.genre}`] : []),
+    ...(meta.releaseDate ? [`Дата релиза: ${meta.releaseDate}`] : []),
+    ...(meta.description ? [`Описание со страницы: ${meta.description}`] : []),
+    ...(extraNotes ? [`Дополнительная информация от владельца: ${extraNotes}`] : [])
+  ].join("\n");
+
+  await editMessageText(
+    env,
+    chatId,
+    waitMsg?.result?.message_id,
+    `⚡ <b>Content Studio</b> · Формат: <b>${esc(POST_TEMPLATES[formatKey].title)}</b> · Пишу пост в стиле CXRNER MUSIC…`
+  );
+
+  const generated = await generateStructuredPost({
+    formatKey,
+    brief: structuredBrief,
+    primaryUrl: meta.url,
+    env,
+    userId
+  });
+
+  const draft = saveDraft({
+    id: generateShortId("dr"),
+    ownerId: String(userId),
+    templateKey: formatKey,
+    brief: structuredBrief,
+    headlines: generated.headlines,
+    text: generated.postHtml,
+    primaryUrl: meta.url,
+    coverUrl: meta.coverUrl || "",
+    photoFileId: "",
+    platform: meta.platform,
+    status: "draft"
+  });
+
+  clearActiveFlow(userId);
+  recordEvent("content_link_post", `${meta.platform}: ${meta.artist || ""} ${meta.title || ""}`.trim(), userId);
+
+  const view = buildDraftPreviewScreen(draft, userId, env);
+  await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
+    replyMarkup: view.replyMarkup
+  });
 }
 
 export async function handleContentCallback({ queryId, userId, chatId, messageId, data, env }) {
@@ -169,11 +543,111 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     return;
   }
 
+  if (data === "cs:link") {
+    setActiveFlow(userId, { type: "content_link" });
+    await answerCallbackQuery(env, queryId, "Отправь ссылку на релиз");
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [
+        renderHeader("🔗 Пост по ссылке", "Автоанализ релиза / артиста / клипа"),
+        "Отправь ссылку на любой музыкальный материал:",
+        renderCard([
+          "• Spotify · Яндекс Музыка · VK Music · Apple Music",
+          "• SoundCloud · YouTube · YouTube Music · Deezer",
+          "• CXRNER LINK · BandLink и другие смарт-ссылки"
+        ]),
+        "<i>Можно добавить пару слов от себя рядом со ссылкой. Если площадка закроет метаданные — я уточню недостающие поля и ничего не выдумаю.</i>"
+      ].join("\n"),
+      { replyMarkup: inlineKeyboard([navRow("cs:home")]) }
+    );
+    return;
+  }
+
+  if (data === "cs:friday") {
+    setActiveFlow(userId, { type: "friday_collector" });
+    navigateTo(userId, "cs:friday");
+    await answerCallbackQuery(env, queryId, "Режим сборки Пятничного дропа");
+    const view = buildFridayDropBasketView(userId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "cs:friday:clear") {
+    getSession(userId).fridayDropBasket = [];
+    await answerCallbackQuery(env, queryId, "🧹 Список очищен");
+    const view = buildFridayDropBasketView(userId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "cs:friday:build") {
+    const basket = getSession(userId).fridayDropBasket || [];
+    if (basket.length === 0) {
+      await answerCallbackQuery(env, queryId, "Сначала добавь хотя бы 1 ссылку", true);
+      return;
+    }
+    const rl = checkRateLimit(userId, "ai");
+    if (!rl.allowed) {
+      await answerCallbackQuery(env, queryId, `Подожди ${rl.retryAfterSec} сек.`, true);
+      return;
+    }
+
+    await answerCallbackQuery(env, queryId, "Собираю Пятничный дроп…");
+    await editMessageText(env, chatId, messageId, "🔥 <b>Content Studio</b> · Собираю единую подборку Пятничного дропа и проверяю ссылки…");
+    await sendChatAction(env, chatId, "typing");
+
+    const brief = basket
+      .map(
+        (it, idx) =>
+          `${idx + 1}. ${it.artist} — ${it.title}${it.genre ? ` (${it.genre})` : ""} | Платформа: ${it.platform} | Проверенная ссылка: ${it.url}`
+      )
+      .join("\n");
+
+    const generated = await generateStructuredPost({
+      formatKey: "friday_drop",
+      brief,
+      env,
+      userId
+    });
+
+    const firstCover = basket.find((i) => i.coverUrl)?.coverUrl || "";
+    const draft = saveDraft({
+      id: generateShortId("dr"),
+      ownerId: String(userId),
+      templateKey: "friday_drop",
+      brief,
+      headlines: generated.headlines,
+      text: generated.postHtml,
+      primaryUrl: basket[0]?.url || "",
+      coverUrl: firstCover,
+      photoFileId: "",
+      platform: `Пятничный дроп (${basket.length} релиз.)`,
+      status: "draft"
+    });
+
+    getSession(userId).fridayDropBasket = [];
+    clearActiveFlow(userId);
+
+    const view = buildDraftPreviewScreen(draft, userId, env);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:formats:")) {
+    const page = Number(data.slice("cs:formats:".length)) || 0;
+    await answerCallbackQuery(env, queryId);
+    const view = buildAllFormatsView(page);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
   if (data === "cs:drafts") {
-    const drafts = listDraftsForUser(userId).slice(0, 6);
+    const drafts = listDraftsForUser(userId).slice(0, 7);
     const rows = drafts.map((d) => {
-      const tpl = POST_TEMPLATES[d.templateKey] || POST_TEMPLATES.release;
-      return [btn(`${tpl.icon} ${truncate(d.text.replace(/\s+/g, " "), 28)}`, `cs:prv:${d.id}`)];
+      const tpl = POST_TEMPLATES[d.templateKey] || CONTENT_FORMATS.release;
+      return [btn(`${tpl.icon} ${truncate(stripHtml(d.text).replace(/\s+/g, " "), 28)}`, `cs:prv:${d.id}`)];
     });
     rows.push(navRow("cs:home"));
 
@@ -183,26 +657,55 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       chatId,
       messageId,
       [
-        renderHeader("Мои черновики", `Сохранено в сессии: ${drafts.length}`),
-        drafts.length > 0 ? "Выбери черновик для просмотра и публикации:" : "Черновиков пока нет."
+        renderHeader("Черновики публикаций", `Активных черновиков: ${drafts.length}`),
+        drafts.length > 0 ? "Выбери черновик для редактирования или публикации:" : "Черновиков пока нет."
       ].join("\n"),
       { replyMarkup: inlineKeyboard(rows) }
     );
     return;
   }
 
+  if (data === "cs:history") {
+    const history = listPublishedPosts().slice(0, 8);
+    const lines =
+      history.length > 0
+        ? history.map(
+            (p, idx) =>
+              `<b>${idx + 1}.</b> <code>${esc(p.publishedAt.slice(0, 16).replace("T", " "))}</code> — ${esc(truncate(stripHtml(p.text).replace(/\s+/g, " "), 55))}${p.postUrl ? `\n   🔗 <a href="${esc(p.postUrl)}">Открыть пост</a>` : ""}`
+          )
+        : ["В текущей сессии публикаций через бота ещё не было."];
+
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [renderHeader("История публикаций", `Отправлено в канал: ${history.length}`), renderCard(lines)].join("\n"),
+      { replyMarkup: inlineKeyboard([navRow("cs:home")]) }
+    );
+    return;
+  }
+
   if (data.startsWith("cs:new:")) {
-    const templateKey = data.slice("cs:new:".length);
-    const tpl = POST_TEMPLATES[templateKey];
-    if (!tpl) {
-      await answerCallbackQuery(env, queryId, "Шаблон не найден");
+    const rawKey = data.slice("cs:new:".length);
+    if (rawKey === "friday" || rawKey === "friday_drop") {
+      setActiveFlow(userId, { type: "friday_collector" });
+      await answerCallbackQuery(env, queryId, "Пятничный дроп");
+      const view = buildFridayDropBasketView(userId);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
       return;
     }
 
-    setActiveFlow(userId, { type: "content_brief", templateKey });
+    const tpl = POST_TEMPLATES[rawKey];
+    if (!tpl) {
+      await answerCallbackQuery(env, queryId, "Формат не найден");
+      return;
+    }
+
+    setActiveFlow(userId, { type: "content_brief", templateKey: tpl.id || rawKey });
     const extraButtons = [];
-    if (templateKey === "release" || templateKey === "friday") {
-      extraButtons.push([btn("⚡ Взять свежие релизы из CXRNER DB", `cs:auto:${templateKey}`)]);
+    if (rawKey === "release") {
+      extraButtons.push([btn("⚡ Взять свежий релиз из каталога", "cs:auto:release")]);
     }
     extraButtons.push(navRow("cs:home"));
 
@@ -215,7 +718,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         renderHeader(`${tpl.icon} ${tpl.title}`, "Content Studio · Ввод фактуры"),
         esc(tpl.hint),
         "",
-        "<i>Отправь детали обычным сообщением в чат:</i>"
+        "<i>Отправь ссылку или детали обычным сообщением:</i>"
       ].join("\n"),
       { replyMarkup: inlineKeyboard(extraButtons) }
     );
@@ -224,39 +727,54 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:auto:")) {
     const templateKey = data.slice("cs:auto:".length);
-    await answerCallbackQuery(env, queryId, "Подтягиваю релизы из базы…");
-    const { configured, items } = await fetchUnifiedReleases(env);
-    const approved = items.filter((r) => r.status === "approved").slice(0, templateKey === "friday" ? 5 : 1);
+    await answerCallbackQuery(env, queryId, "Беру релизы из каталога…");
+    const { items } = await fetchUnifiedReleases(env);
+    const approved = items
+      .filter((r) => r.status === "approved")
+      .slice(0, templateKey.startsWith("friday") ? 4 : 1);
 
-    if (!configured || approved.length === 0) {
+    if (approved.length === 0) {
       await editMessageText(
         env,
         chatId,
         messageId,
-        [
-          renderHeader("Нет данных для автоподстановки", "Content Studio"),
-          "В подключённой базе CXRNER DB пока не найдено одобренных релизов (или база не подключена). Отправь данные релиза текстом в чат."
-        ].join("\n"),
-        { replyMarkup: inlineKeyboard([navRow(`cs:new:${templateKey}`)]) }
+        [renderHeader("Каталог пуст", "Content Studio"), "Отправь ссылку или детали релиза текстом."].join("\n"),
+        { replyMarkup: inlineKeyboard([navRow("cs:home")]) }
       );
       return;
     }
 
     const autoBrief = approved
-      .map((r) => `${r.artist} — ${r.title} (жанр: ${r.genre}${r.upc ? `, UPC: ${r.upc}` : ""})`)
+      .map(
+        (r) =>
+          `${r.artist} — ${r.title} (жанр: ${r.genre}${r.smartLink ? `, ссылка: ${r.smartLink}` : ""}${r.upc ? `, UPC: ${r.upc}` : ""})`
+      )
       .join("\n");
 
     clearActiveFlow(userId);
-    await editMessageText(env, chatId, messageId, "⚡ <b>Content Studio</b> · Генерирую пост по данным CXRNER DB…");
+    await editMessageText(env, chatId, messageId, "⚡ <b>Content Studio</b> · Генерирую публикацию…");
     await sendChatAction(env, chatId, "typing");
 
-    const generatedText = await runPostGeneration({ templateKey, brief: autoBrief, env, userId });
+    const normKey = templateKey.startsWith("friday") ? "friday_drop" : "release";
+    const primaryUrl = approved[0]?.smartLink || "";
+    const generated = await generateStructuredPost({
+      formatKey: normKey,
+      brief: autoBrief,
+      primaryUrl,
+      env,
+      userId
+    });
+
     const draft = saveDraft({
       id: generateShortId("dr"),
       ownerId: String(userId),
-      templateKey,
+      templateKey: normKey,
       brief: autoBrief,
-      text: generatedText,
+      headlines: generated.headlines,
+      text: generated.postHtml,
+      primaryUrl,
+      coverUrl: "",
+      photoFileId: "",
       status: "draft"
     });
 
@@ -275,9 +793,106 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
     clearActiveFlow(userId);
+    const media = draft.photoFileId || draft.coverUrl;
+    if (media) {
+      await answerCallbackQuery(env, queryId, "Отправляю превью с обложкой…");
+      await sendPhoto(env, chatId, media, draft.text, {
+        replyMarkup: contentPreviewKeyboard(draft.id, { isOwnerUser: isOwner(userId, env) })
+      });
+      return;
+    }
+
     await answerCallbackQuery(env, queryId, "Предпросмотр");
     const view = buildDraftPreviewScreen(draft, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:dsn:")) {
+    const draftId = data.slice("cs:dsn:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    await answerCallbackQuery(env, queryId, "Дизайн и заголовки");
+    const view = buildDraftDesignView(draft);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:hl:")) {
+    const parts = data.split(":");
+    const idx = Number(parts[2]) || 0;
+    const draftId = parts.slice(3).join(":");
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    const updated = applyHeadlineChoice(draft, idx);
+    await answerCallbackQuery(env, queryId, `Выбран заголовок #${idx + 1}`);
+    const view = buildDraftPreviewScreen(updated, userId, env);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:img:")) {
+    const draftId = data.slice("cs:img:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    setActiveFlow(userId, { type: "content_image", draftId });
+    await answerCallbackQuery(env, queryId, "Отправь фото или ссылку");
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [
+        renderHeader("🖼 Обложка публикации", "Content Studio"),
+        "Отправь прямо сюда <b>картинку/фотографию</b> (сжатым фото Telegram) ИЛИ прямую <code>https://...</code> ссылку на обложку:"
+      ].join("\n"),
+      { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
+    );
+    return;
+  }
+
+  if (data.startsWith("cs:imgrm:")) {
+    const draftId = data.slice("cs:imgrm:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    const updated = saveDraft({ ...draft, coverUrl: "", photoFileId: "" });
+    await answerCallbackQuery(env, queryId, "Обложка убрана");
+    const view = buildDraftPreviewScreen(updated, userId, env);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:lnk:")) {
+    const draftId = data.slice("cs:lnk:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+    setActiveFlow(userId, { type: "content_link_edit", draftId });
+    await answerCallbackQuery(env, queryId, "Отправь новую ссылку");
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [
+        renderHeader("🔗 Изменить ссылку", "Content Studio"),
+        draft.primaryUrl ? `Текущая ссылка: <code>${esc(draft.primaryUrl)}</code>\n` : "",
+        "Отправь новый URL (например, смарт-ссылку CXRNER LINK или площадку):"
+      ].join("\n"),
+      { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
+    );
     return;
   }
 
@@ -290,16 +905,15 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     setActiveFlow(userId, { type: "content_edit", draftId });
-    await answerCallbackQuery(env, queryId, "Режим редактирования");
+    await answerCallbackQuery(env, queryId, "Изменение текста");
     await editMessageText(
       env,
       chatId,
       messageId,
       [
-        renderHeader("Редактирование поста", "Content Studio"),
-        "Выбери удобный способ:",
-        "1️⃣ <b>Правка через AI:</b> напиши, что изменить (например: <i>«сделай короче, добавь ссылку на Яндекс Музыку»</i>).",
-        "2️⃣ <b>Свой готовый текст:</b> начни сообщение со знака <code>=</code> и вставь полный отредактированный текст поста."
+        renderHeader("✏️ Изменить текст", "Content Studio"),
+        "1️⃣ <b>Правка через AI:</b> напиши, что поменять (например: <i>«сделай короче, усиль акцент на дарк-звук»</i>).",
+        "2️⃣ <b>Свой готовый текст:</b> начни сообщение со знака <code>=</code> и вставь полный текст поста."
       ].join("\n"),
       { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
     );
@@ -319,19 +933,25 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
 
-    await answerCallbackQuery(env, queryId, "Создаю новый вариант…");
-    await editMessageText(env, chatId, messageId, "🔄 <b>Content Studio</b> · Перегенерирую публикацию с новой подачей…");
+    await answerCallbackQuery(env, queryId, "Генерирую другой вариант…");
+    await editMessageText(env, chatId, messageId, "🔄 <b>Content Studio</b> · Пишу альтернативный вариант в фирменном стиле…");
     await sendChatAction(env, chatId, "typing");
 
-    const nextText = await runPostGeneration({
-      templateKey: draft.templateKey,
+    const generated = await generateStructuredPost({
+      formatKey: draft.templateKey,
       brief: draft.brief,
-      extraInstruction: "Предложи свежую альтернативную версию с другим заходом в заголовке и структуре.",
+      primaryUrl: draft.primaryUrl || "",
+      extraInstruction: "Напиши другой вариант с новым углом подачи, другим ритмом фраз и новыми заголовками.",
       env,
       userId
     });
 
-    const updated = saveDraft({ ...draft, text: nextText, status: "draft" });
+    const updated = saveDraft({
+      ...draft,
+      headlines: generated.headlines,
+      text: generated.postHtml,
+      status: "draft"
+    });
     const view = buildDraftPreviewScreen(updated, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
@@ -348,7 +968,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     await sendMessage(
       env,
       chatId,
-      `📋 <b>Нажми на блок ниже, чтобы скопировать текст поста:</b>\n\n<pre>${esc(draft.text)}</pre>`,
+      `📋 <b>Текст поста для копирования:</b>\n\n<pre>${esc(stripHtml(draft.text))}</pre>`,
       { replyMarkup: inlineKeyboard([[btn("👁 Вернуться к превью", `cs:prv:${draft.id}`)]]) }
     );
     return;
@@ -358,13 +978,13 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     const draftId = data.slice("cs:del:".length);
     deleteDraft(draftId);
     clearActiveFlow(userId);
-    await answerCallbackQuery(env, queryId, "❌ Черновик отменён");
+    await answerCallbackQuery(env, queryId, "❌ Публикация отменена");
     const view = buildContentHomeView(userId);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
 
-  // Step 1 of Publish: Explicit Owner Confirmation Gate (NEVER auto-publishes!)
+  // Step 1 of Publish: Mandatory Owner Confirmation Gate
   if (data.startsWith("cs:pub:ask:")) {
     if (!isOwner(userId, env)) {
       await answerCallbackQuery(env, queryId, "⛔ Публикация разрешена только владельцу.", true);
@@ -378,27 +998,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     const channelId = getSettings(env).channelId;
-    if (!channelId) {
-      await answerCallbackQuery(env, queryId, "Сначала укажи канал", true);
-      await editMessageText(
-        env,
-        chatId,
-        messageId,
-        [
-          renderHeader("Канал не подключён", "Требуется настройка перед публикацией"),
-          "Для отправки постов укажи <code>@username</code> или <code>-100...</code> ID канала CXRNER MUSIC (и убедись, что бот добавлен в админы канала).",
-          "",
-          "Черновик сохранён и не пропадёт."
-        ].join("\n"),
-        {
-          replyMarkup: inlineKeyboard([
-            [btn("📡 Указать канал", "set:mut:channel")],
-            [btn("⬅️ Назад к черновику", `cs:prv:${draft.id}`)]
-          ])
-        }
-      );
-      return;
-    }
+    const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
 
     await answerCallbackQuery(env, queryId, "Подтверди публикацию");
     await editMessageText(
@@ -406,17 +1006,19 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       chatId,
       messageId,
       [
-        renderHeader("Подтверждение публикации", `Канал: ${channelId}`),
-        "⚠️ <b>Проверь финальный текст перед отправкой подписчикам:</b>",
-        renderCard([esc(truncate(draft.text, 2500))]),
-        "Опубликовать этот пост в канал прямо сейчас?"
+        renderHeader("Подтверждение публикации", `Канал: ${channelId} · ${hasMedia ? "Фото + HTML" : "HTML"}`),
+        "⚠️ <b>Проверь финальную версию перед отправкой в канал:</b>",
+        "",
+        draft.text,
+        "━━━━━━━━━━━━━━━━━━━━",
+        `Отправить эту публикацию в <b>${esc(channelId)}</b>?`
       ].join("\n"),
       { replyMarkup: contentPublishConfirmKeyboard(draft.id) }
     );
     return;
   }
 
-  // Step 2 of Publish: Confirmed Owner Execution with Idempotency Guard
+  // Step 2 of Publish: Confirmed Owner Execution + Live Post URL Report
   if (data.startsWith("cs:pub:ok:")) {
     if (!isOwner(userId, env)) {
       await answerCallbackQuery(env, queryId, "⛔ Только владелец может публиковать посты.", true);
@@ -431,7 +1033,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     if (draft.status === "published" || !consumeIdempotencyKey(`publish:${draft.id}`)) {
-      await answerCallbackQuery(env, queryId, "✅ Этот пост уже был опубликован", true);
+      await answerCallbackQuery(env, queryId, "✅ Этот пост уже опубликован", true);
       return;
     }
 
@@ -442,35 +1044,59 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     const channelId = getSettings(env).channelId;
-    if (!channelId) {
-      await answerCallbackQuery(env, queryId, "Канал не задан", true);
-      return;
-    }
+    const media = draft.photoFileId || draft.coverUrl;
 
     try {
-      await sendMessage(env, channelId, draft.text, {
-        parseMode: null,
-        disablePreview: false
-      });
+      const sendRes = media
+        ? await sendPhoto(env, channelId, media, draft.text, {
+            parseMode: "HTML",
+            disablePreview: false
+          })
+        : await sendMessage(env, channelId, draft.text, {
+            parseMode: "HTML",
+            disablePreview: false
+          });
 
-      saveDraft({ ...draft, status: "published", publishedAt: new Date().toISOString() });
+      const postUrl = buildPublishedPostUrl(channelId, sendRes);
+      saveDraft({ ...draft, status: "published", postUrl, publishedAt: new Date().toISOString() });
       getSystemState().metrics.publishedPosts += 1;
-      recordEvent("channel_publish", `Published ${draft.templateKey} to ${channelId}`, userId);
+      recordPublishedPost({
+        draftId: draft.id,
+        templateKey: draft.templateKey,
+        channelId,
+        postUrl,
+        text: draft.text
+      });
+      recordEvent("channel_publish", `Published ${draft.templateKey} -> ${postUrl || channelId}`, userId);
 
-      await answerCallbackQuery(env, queryId, "🚀 Опубликовано!");
+      const resultButtons = [];
+      if (postUrl) {
+        resultButtons.push([urlBtn("↗️ Открыть опубликованный пост", postUrl)]);
+      }
+      resultButtons.push([
+        btn("📝 Новый пост", "cs:home"),
+        btn("📊 Аналитика", "an:home")
+      ]);
+      resultButtons.push([btn("🏠 Главное меню", "nav:home")]);
+
+      await answerCallbackQuery(env, queryId, "🚀 Опубликовано в канал!");
       await editMessageText(
         env,
         chatId,
         messageId,
         [
-          renderHeader("Пост опубликован!", `Отправлено в ${channelId}`),
-          renderCard([esc(truncate(draft.text, 2000))])
-        ].join("\n"),
-        {
-          replyMarkup: inlineKeyboard([
-            [btn("✍️ Новый пост", "cs:home"), btn("🏠 Главное меню", "nav:home")]
+          renderHeader("✅ Пост опубликован!", `Канал: ${channelId}`),
+          postUrl
+            ? `🔗 <b>Ссылка на пост:</b> <a href="${esc(postUrl)}">${esc(postUrl)}</a>`
+            : `Канал: <code>${esc(channelId)}</code>`,
+          "",
+          renderCard([
+            `▫️ Формат: ${esc((POST_TEMPLATES[draft.templateKey] || CONTENT_FORMATS.release).title)}`,
+            `▫️ Медиа: ${media ? "С обложкой" : "Текст"}`,
+            "▫️ Совет директора по маркетингу: закрепи первый комментарий с вопросом к слушателям для разгона реакций."
           ])
-        }
+        ].join("\n"),
+        { replyMarkup: inlineKeyboard(resultButtons) }
       );
     } catch (err) {
       await answerCallbackQuery(env, queryId, "Ошибка отправки в канал", true);
@@ -480,44 +1106,123 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         messageId,
         [
           renderHeader("Ошибка публикации", `Канал: ${channelId}`),
-          `🔴 Не удалось отправить пост: <code>${esc(truncate(err?.message, 160))}</code>`,
+          `🔴 Не удалось опубликовать в <code>${esc(channelId)}</code>: <code>${esc(truncate(err?.message, 160))}</code>`,
           "",
-          "Проверь, что бот назначен администратором канала с правом публикации сообщений."
+          "Убедись, что бот добавлен в администраторы канала <b>@cxrnermusic</b> с правом публикации сообщений."
         ].join("\n"),
-        { replyMarkup: inlineKeyboard([[btn("⬅️ Вернуться к превью", `cs:prv:${draft.id}`)]]) }
+        {
+          replyMarkup: inlineKeyboard([
+            [btn("📡 Изменить канал", "set:mut:channel")],
+            [btn("⬅️ Вернуться к превью", `cs:prv:${draft.id}`)]
+          ])
+        }
       );
     }
   }
 }
 
-handleContentCallback.renderScreen = async (_screenName, userId) => buildContentHomeView(userId);
+handleContentCallback.renderScreen = async (screenName, userId) => {
+  if (screenName === "cs:friday") return buildFridayDropBasketView(userId);
+  return buildContentHomeView(userId);
+};
 
 export async function handleContentBriefFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
+  const urls = extractUrls(text);
+  if (urls.length > 0) {
+    await handleIncomingMusicLinks({
+      userId,
+      chatId,
+      text,
+      urls,
+      mode: flow?.templateKey === "friday_drop" ? "friday_collector" : "auto",
+      env,
+      sendMessageFn
+    });
+    return;
+  }
+
   const rl = checkRateLimit(userId, "ai");
   if (!rl.allowed) {
-    await sendMessageFn(env, chatId, `⏳ Лимит запросов к AI. Подожди ${rl.retryAfterSec} сек.`);
+    await sendMessageFn(env, chatId, `⏳ Подожди ${rl.retryAfterSec} сек.`);
     return;
   }
 
   clearActiveFlow(userId);
   const templateKey = flow?.templateKey || "release";
-  const tpl = POST_TEMPLATES[templateKey] || POST_TEMPLATES.release;
+  const tpl = POST_TEMPLATES[templateKey] || CONTENT_FORMATS.release;
   recordEvent("content_generate", tpl.title, userId);
 
   const waitMsg = await sendMessageFn(
     env,
     chatId,
-    `⚡ <b>Content Studio</b> · Создаю пост «${esc(tpl.title)}» в фирменном стиле CXRNER MUSIC…`
+    `⚡ <b>Content Studio</b> · Создаю публикацию «${esc(tpl.title)}» в стиле CXRNER MUSIC…`
   );
   await sendChatAction(env, chatId, "typing");
 
-  const generatedText = await runPostGeneration({ templateKey, brief: text, env, userId });
+  const generated = await generateStructuredPost({
+    formatKey: templateKey,
+    brief: text,
+    env,
+    userId
+  });
+
   const draft = saveDraft({
     id: generateShortId("dr"),
     ownerId: String(userId),
     templateKey,
     brief: text,
-    text: generatedText,
+    headlines: generated.headlines,
+    text: generated.postHtml,
+    primaryUrl: "",
+    coverUrl: "",
+    photoFileId: "",
+    status: "draft"
+  });
+
+  const view = buildDraftPreviewScreen(draft, userId, env);
+  await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
+    replyMarkup: view.replyMarkup
+  });
+}
+
+export async function handleContentMissingMetaFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
+  clearActiveFlow(userId);
+  const metas = flow?.metas || [];
+  const formatKey = flow?.formatKey || "release";
+  const primaryUrl = metas[0]?.url || "";
+  const firstCover = metas.find((m) => m.coverUrl)?.coverUrl || "";
+
+  const waitMsg = await sendMessageFn(
+    env,
+    chatId,
+    "⚡ <b>Content Studio</b> · Данные получены, генерирую готовый пост…"
+  );
+  await sendChatAction(env, chatId, "typing");
+
+  const brief = [
+    `Проверенные ссылки: ${metas.map((m) => `${m.platform} (${m.url})`).join(", ")}`,
+    `Данные от владельца:\n${text}`
+  ].join("\n\n");
+
+  const generated = await generateStructuredPost({
+    formatKey,
+    brief,
+    primaryUrl: metas.length === 1 ? primaryUrl : "",
+    env,
+    userId
+  });
+
+  const draft = saveDraft({
+    id: generateShortId("dr"),
+    ownerId: String(userId),
+    templateKey: formatKey,
+    brief,
+    headlines: generated.headlines,
+    text: generated.postHtml,
+    primaryUrl,
+    coverUrl: firstCover,
+    photoFileId: "",
+    platform: metas[0]?.platform || "",
     status: "draft"
   });
 
@@ -537,9 +1242,8 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
 
   clearActiveFlow(userId);
 
-  // Direct manual replacement starting with "="
   if (text.startsWith("=")) {
-    const manualText = text.slice(1).trim();
+    const manualText = normalizeTelegramPostHtml(text.slice(1).trim());
     if (!manualText) {
       await sendMessageFn(env, chatId, "⚠️ Текст после знака = пустой.");
       return;
@@ -550,27 +1254,104 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
     return;
   }
 
-  // AI-assisted editorial refinement
   const rl = checkRateLimit(userId, "ai");
   if (!rl.allowed) {
     await sendMessageFn(env, chatId, `⏳ Подожди ${rl.retryAfterSec} сек.`);
     return;
   }
 
-  const waitMsg = await sendMessageFn(env, chatId, "✏️ <b>Content Studio</b> · Вношу правки в текст поста…");
+  const waitMsg = await sendMessageFn(env, chatId, "✏️ <b>Content Studio</b> · Вношу правки в публикацию…");
   await sendChatAction(env, chatId, "typing");
 
-  const editedText = await runPostGeneration({
-    templateKey: draft.templateKey,
-    brief: `Текущий черновик поста:\n${draft.text}\n\nИсходная фактура:\n${draft.brief}`,
+  const generated = await generateStructuredPost({
+    formatKey: draft.templateKey,
+    brief: `Текущий текст поста:\n${draft.text}\n\nИсходные данные:\n${draft.brief}`,
+    primaryUrl: draft.primaryUrl || "",
     extraInstruction: text,
     env,
     userId
   });
 
-  const updated = saveDraft({ ...draft, text: editedText, status: "draft" });
+  const updated = saveDraft({
+    ...draft,
+    headlines: generated.headlines.length ? generated.headlines : draft.headlines,
+    text: generated.postHtml,
+    status: "draft"
+  });
   const view = buildDraftPreviewScreen(updated, userId, env);
   await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
+    replyMarkup: view.replyMarkup
+  });
+}
+
+export async function handleContentLinkEditFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
+  const draft = getDraft(flow?.draftId);
+  if (!draft) {
+    clearActiveFlow(userId);
+    await sendMessageFn(env, chatId, "⚠️ Черновик не найден.");
+    return;
+  }
+
+  const urls = extractUrls(text);
+  const newUrl = urls[0] || validateHttpUrl(text.trim());
+  if (!newUrl) {
+    await sendMessageFn(
+      env,
+      chatId,
+      "⚠️ Некорректная ссылка. Отправь полный URL, начинающийся с <code>https://</code>.",
+      { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
+    );
+    return;
+  }
+
+  clearActiveFlow(userId);
+  let nextText = draft.text;
+  if (draft.primaryUrl && nextText.includes(draft.primaryUrl)) {
+    nextText = nextText.split(draft.primaryUrl).join(newUrl);
+  } else if (!nextText.includes(newUrl)) {
+    nextText = `${nextText}\n\n🔗 <a href="${newUrl}">Слушать на всех площадках</a>`;
+  }
+
+  const updated = saveDraft({ ...draft, primaryUrl: newUrl, text: nextText, status: "draft" });
+  const view = buildDraftPreviewScreen(updated, userId, env);
+  await sendMessageFn(env, chatId, `✅ Ссылка обновлена.\n\n${view.text}`, {
+    replyMarkup: view.replyMarkup
+  });
+}
+
+export async function handleContentImageFlow({ userId, chatId, text, photoFileId, flow, env, sendMessageFn }) {
+  const draft = getDraft(flow?.draftId);
+  if (!draft) {
+    clearActiveFlow(userId);
+    await sendMessageFn(env, chatId, "⚠️ Черновик не найден.");
+    return;
+  }
+
+  if (photoFileId) {
+    clearActiveFlow(userId);
+    const updated = saveDraft({ ...draft, photoFileId, coverUrl: "", status: "draft" });
+    const view = buildDraftPreviewScreen(updated, userId, env);
+    await sendMessageFn(env, chatId, `🖼 Обложка прикреплена к публикации!\n\n${view.text}`, {
+      replyMarkup: view.replyMarkup
+    });
+    return;
+  }
+
+  const validImgUrl = validateHttpUrl(text);
+  if (!validImgUrl) {
+    await sendMessageFn(
+      env,
+      chatId,
+      "⚠️ Пришли изображение как фото в Telegram или прямую ссылку <code>https://...</code> на картинку.",
+      { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
+    );
+    return;
+  }
+
+  clearActiveFlow(userId);
+  const updated = saveDraft({ ...draft, coverUrl: validImgUrl, photoFileId: "", status: "draft" });
+  const view = buildDraftPreviewScreen(updated, userId, env);
+  await sendMessageFn(env, chatId, `🖼 Ссылка на обложку сохранена!\n\n${view.text}`, {
     replyMarkup: view.replyMarkup
   });
 }

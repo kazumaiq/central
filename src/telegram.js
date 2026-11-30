@@ -36,8 +36,13 @@ import {
 import {
   handleContentBriefFlow,
   handleContentCallback,
-  handleContentEditFlow
+  handleContentEditFlow,
+  handleContentImageFlow,
+  handleContentLinkEditFlow,
+  handleContentMissingMetaFlow,
+  handleIncomingMusicLinks
 } from "./services/content.js";
+import { extractUrls } from "./services/link-parser.js";
 import {
   handleDesignBriefFlow,
   handleDesignCallback
@@ -81,8 +86,44 @@ registerFlowHandler("personal_add", (ctx) =>
 registerFlowHandler("content_brief", (ctx) =>
   handleContentBriefFlow({ ...ctx, sendMessageFn: sendMessage })
 );
+registerFlowHandler("content_link", (ctx) => {
+  const urls = extractUrls(ctx.text);
+  if (urls.length > 0) {
+    return handleIncomingMusicLinks({ ...ctx, urls, mode: "auto", sendMessageFn: sendMessage });
+  }
+  return handleContentBriefFlow({
+    ...ctx,
+    flow: { templateKey: "release" },
+    sendMessageFn: sendMessage
+  });
+});
+registerFlowHandler("friday_collector", (ctx) => {
+  const urls = extractUrls(ctx.text);
+  if (urls.length > 0) {
+    return handleIncomingMusicLinks({
+      ...ctx,
+      urls,
+      mode: "friday_collector",
+      sendMessageFn: sendMessage
+    });
+  }
+  return handleContentBriefFlow({
+    ...ctx,
+    flow: { templateKey: "friday_drop" },
+    sendMessageFn: sendMessage
+  });
+});
+registerFlowHandler("content_missing_meta", (ctx) =>
+  handleContentMissingMetaFlow({ ...ctx, sendMessageFn: sendMessage })
+);
 registerFlowHandler("content_edit", (ctx) =>
   handleContentEditFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("content_link_edit", (ctx) =>
+  handleContentLinkEditFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("content_image", (ctx) =>
+  handleContentImageFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("design_brief", (ctx) =>
   handleDesignBriefFlow({ ...ctx, sendMessageFn: sendMessage })
@@ -122,6 +163,21 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
       `✅ Канал публикации сохранён: <code>${esc(detectedId)}</code> (${esc(forwardedChat.title || "Канал")})`,
       { replyMarkup: inlineKeyboard([navRow("set:home")]) }
     );
+    return;
+  }
+
+  const photos = Array.isArray(message?.photo) ? message.photo : [];
+  const bestPhotoFileId = photos.length > 0 ? photos[photos.length - 1]?.file_id : null;
+  if (activeFlow?.type === "content_image" && bestPhotoFileId && isAdmin(userId, env)) {
+    await handleContentImageFlow({
+      userId,
+      chatId,
+      text: "",
+      photoFileId: bestPhotoFileId,
+      flow: activeFlow,
+      env,
+      sendMessageFn: sendMessage
+    });
     return;
   }
 
@@ -263,6 +319,23 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     const handler = flowHandlers.get(activeFlow.type);
     await handler({ userId, chatId, text, flow: activeFlow, env });
     return;
+  }
+
+  // Direct music link drop: automatically analyze link(s) and build CXRNER post preview!
+  if (!cmd && (!activeFlow || activeFlow.type === "ai_chat")) {
+    const detectedUrls = extractUrls(text);
+    if (detectedUrls.length > 0) {
+      await handleIncomingMusicLinks({
+        userId,
+        chatId,
+        text,
+        urls: detectedUrls,
+        mode: "auto",
+        env,
+        sendMessageFn: sendMessage
+      });
+      return;
+    }
   }
 
   // Default: AI Assistant prompt (/ai <text> or direct natural-language message)
