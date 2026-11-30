@@ -19,6 +19,7 @@ import {
 import {
   EDIT_MODES,
   EDITORIAL_RULES,
+  NODERA_EDITORIAL_RULES,
   STYLE_PRESETS,
   compareFacts,
   formatValidationLine,
@@ -184,10 +185,10 @@ export async function generateStructuredPost({
     if (ctx?.workspace) {
       systemInstruction = await compileWorkspaceSystemPrompt(
         ctx,
-        `Создавай готовые публикации для Telegram с идеальной Telegram HTML-разметкой.\n${EDITORIAL_RULES}`
+        `Создавай готовые публикации для Telegram с идеальной Telegram HTML-разметкой.\n${NODERA_EDITORIAL_RULES}`
       );
     } else {
-      systemInstruction = `Ты — редактор Telegram-канала на платформе NODERA. Создавай готовые публикации в валидном Telegram HTML.\n${EDITORIAL_RULES}`;
+      systemInstruction = `Ты — редактор Telegram-канала на платформе NODERA. Создавай готовые публикации в валидном Telegram HTML.\n${NODERA_EDITORIAL_RULES}`;
     }
   }
 
