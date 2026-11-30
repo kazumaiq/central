@@ -1,6 +1,3 @@
--- NODERA Platform DB Migration 0001: Identity, Multi-Tenant Workspaces, RBAC, Billing & Audit
--- Engine: Cloudflare D1 (SQLite). D1 wraps each migration atomically; do not include BEGIN/COMMIT.
-
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (

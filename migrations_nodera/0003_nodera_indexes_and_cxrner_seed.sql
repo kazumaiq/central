@@ -1,6 +1,3 @@
--- NODERA Platform DB Migration 0003: Composite Workspace-Scoped Indexes & Flagship CXRNER Workspace Seed
--- Engine: Cloudflare D1 (SQLite).
-
 PRAGMA foreign_keys = ON;
 
 CREATE INDEX IF NOT EXISTS idx_nodera_members_user ON workspace_members (user_id, workspace_id);
@@ -21,7 +18,6 @@ CREATE INDEX IF NOT EXISTS idx_nodera_tasks_ws ON tasks (workspace_id, status, p
 CREATE INDEX IF NOT EXISTS idx_nodera_notes_ws ON notes (workspace_id, kind, status);
 CREATE INDEX IF NOT EXISTS idx_nodera_auto_ws ON automation_rules (workspace_id, enabled);
 
--- Seed Platform Super Admin (@kazumaiq) & Flagship Private CXRNER MUSIC Workspace (idempotent)
 INSERT OR IGNORE INTO users (id, telegram_id, username, first_name, language_code, is_platform_admin, trial_used, active_workspace_id)
 VALUES ('usr_cxrner_owner', '881379104', 'kazumaiq', 'Kazuma', 'ru', 1, 1, 'ws_cxrner');
 

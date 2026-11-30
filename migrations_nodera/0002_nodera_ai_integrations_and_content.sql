@@ -1,6 +1,3 @@
--- NODERA Platform DB Migration 0002: AI Profiles, Memory, Knowledge, Encrypted Integrations, Channels, Content & Workspace Modules
--- Engine: Cloudflare D1 (SQLite).
-
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS ai_profiles (

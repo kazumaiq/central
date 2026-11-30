@@ -26,9 +26,9 @@ migrations_dir = "migrations"
 [triggers]
 crons = ["0 9 * * *", "0 15 * * *"]
 
-# Dedicated NODERA Platform D1 (Multi-Tenant SaaS).
-# Uncomment after creating `nodera_platform` in Cloudflare Dashboard -> D1 (migrations_dir = "migrations_nodera"):
-# [[d1_databases]]
-# binding = "NODERA_DB"
-# database_name = "nodera_platform"
-# migrations_dir = "migrations_nodera"
+# Dedicated NODERA Platform D1 (Multi-Tenant SaaS) — isolated from cxrner_personal (PERSONAL_DB).
+[[d1_databases]]
+binding = "NODERA_DB"
+database_name = "nodera_platform"
+database_id = "3282e0a1-d591-4587-adaa-faf4709bd199"
+migrations_dir = "migrations_nodera"
