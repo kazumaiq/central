@@ -4,6 +4,11 @@ import {
   testGeminiPing
 } from "../ai/diagnostics.js";
 import {
+  createPersonalD1Service,
+  isD1Bound,
+  syncOwnerSettingsToD1
+} from "../db/personal-d1-service.js";
+import {
   checkProjectConfigured,
   createDataGateway,
   insertRow,
@@ -49,7 +54,8 @@ export async function buildOwnerHomeView(userId, env = {}) {
   const settings = getSettings(env);
   const aiOk = Boolean(env.GEMINI_API_KEY);
   const cxOk = await checkProjectConfigured(env, "cxrner");
-  const pwOk = await checkProjectConfigured(env, "personal");
+  const d1Bound = isD1Bound(env);
+  const pwOk = d1Bound || (await checkProjectConfigured(env, "personal"));
 
   const text = [
     renderHeader("OWNER PANEL", "Административный центр владельца (ID 881379104)"),
@@ -57,8 +63,8 @@ export async function buildOwnerHomeView(userId, env = {}) {
       `${statusDot(true)} <b>Cloudflare Worker:</b> Online (${esc(env.APP_ENV || "production")})`,
       `${statusDot(Boolean(env.TELEGRAM_BOT_TOKEN))} <b>Telegram API:</b> Активен`,
       `${statusDot(aiOk)} <b>Gemini Core:</b> <code>${esc(settings.activeModel)}</code>`,
-      `${statusDot(cxOk)} <b>CXRNER DB:</b> ${cxOk ? "Настроена" : "Не подключена"}`,
-      `${statusDot(pwOk)} <b>Personal DB:</b> ${pwOk ? "Настроена" : "Сессионный режим"}`
+      `${statusDot(cxOk)} <b>CXRNER DB:</b> ${cxOk ? "Supabase (Read-Only)" : "Не подключена"}`,
+      `${statusDot(pwOk)} <b>Personal DB:</b> ${d1Bound ? "Cloudflare D1 (cxrner_personal)" : pwOk ? "Настроена" : "Сессионный режим"}`
     ]),
     renderCard([
       renderKeyValues([
@@ -82,7 +88,8 @@ export async function buildSystemOverviewView(userId, env = {}) {
   const sys = getSystemState();
   const settings = getSettings(env);
   const cxOk = await checkProjectConfigured(env, "cxrner");
-  const pwOk = await checkProjectConfigured(env, "personal");
+  const d1Bound = isD1Bound(env);
+  const pwOk = d1Bound || (await checkProjectConfigured(env, "personal"));
 
   const text = [
     renderHeader("System Overview", "Состояние инфраструктуры и телеметрия"),
@@ -91,8 +98,8 @@ export async function buildSystemOverviewView(userId, env = {}) {
         ["Telegram Bot", Boolean(env.TELEGRAM_BOT_TOKEN) ? "🟢 Подключён" : "🔴 Нет токена"],
         ["Webhook Secret", Boolean(env.TELEGRAM_WEBHOOK_SECRET) ? "🟢 Защищён" : "🔴 Не задан"],
         ["Gemini API", Boolean(env.GEMINI_API_KEY) ? `🟢 Настроен (<code>${esc(settings.activeModel)}</code>)` : "⚪ Не настроен"],
-        ["CXRNER DB", cxOk ? "🟢 Ключи загружены" : "⚪ Не настроена"],
-        ["Personal DB", pwOk ? "🟢 Ключи загружены" : "⚪ Не настроена"],
+        ["CXRNER DB", cxOk ? "🟢 Supabase подключён" : "⚪ Не настроена"],
+        ["Personal DB", d1Bound ? "🟢 Cloudflare D1 (<code>PERSONAL_DB</code>)" : pwOk ? "🟢 Ключи загружены" : "⚪ Не настроена"],
         ["Cloudflare Edge", `🟢 Active · Запущен ${esc(formatTimestamp(sys.startedAt))}`]
       ])
     ]),
@@ -184,26 +191,28 @@ export async function buildDatabaseManagementView(userId, env = {}, liveReport =
   const sys = getSystemState();
   const gateway = createDataGateway(env, { userId });
   const cxConfigured = gateway.cxrner.isConfigured();
+  const d1Bound = gateway.personal.isD1Bound();
   const pwConfigured = gateway.personal.isConfigured();
-  const hasCollision = gateway.personal.hasCollision();
+  const hasCollision = !d1Bound && gateway.personal.hasCollision();
   const cxWrites = gateway.cxrner.client.writesApproved;
-  const pwWrites = gateway.personal.isWritesApproved();
 
   const lines = [
-    renderHeader("Database Management", "Независимые изолированные адаптеры CXRNER DB и Personal DB"),
+    renderHeader("Database Management", "Физически изолированные базы: Supabase (Лейбл) + Cloudflare D1 (Личная)"),
     renderCard([
       renderKeyValues([
-        ["CXRNER DB", cxConfigured ? `🟢 Подключена (${cxWrites ? "R/W" : "Read-Only Audit"})` : "⚪ Не настроена"],
+        ["CXRNER DB (Supabase)", cxConfigured ? `🟢 Подключена (${cxWrites ? "R/W" : "Read-Only"})` : "⚪ Не настроена"],
         [
           "Personal DB",
-          hasCollision
-            ? "🔴 Ошибка изоляции (URL совпадает с CXRNER DB!)"
-            : pwConfigured
-              ? `🟢 Подключена (${pwWrites ? "R/W" : "Read-Only Audit"})`
-              : "⚪ Не настроена"
+          d1Bound
+            ? "🟢 Cloudflare D1 (<code>cxrner_personal</code> · R/W)"
+            : hasCollision
+              ? "🔴 Ошибка изоляции (URL совпадает с CXRNER DB!)"
+              : pwConfigured
+                ? "🟢 Legacy Supabase"
+                : "⚪ Не привязана"
         ],
-        ["Физическая изоляция", hasCollision ? "🔴 Нарушена" : "🟢 Строго разделены"],
-        ["Режим записи", !cxWrites && !pwWrites ? "🔒 Заблокирован (Этап 1: Аудит)" : "🟡 Частично разрешён"],
+        ["Физическая изоляция", hasCollision ? "🔴 Нарушена" : "🟢 100% разделены (D1 ≠ Supabase)"],
+        ["Защита CXRNER DB", cxWrites ? "🟡 Запись открыта" : "🔒 Заблокирована (Supabase не изменяется)"],
         ["Последняя синхронизация", esc(formatTimestamp(sys.metrics.lastDbSyncAt))],
         ["Операций чтения / записи", `${sys.metrics.dbReads} / ${sys.metrics.dbWrites}`]
       ])
@@ -217,7 +226,7 @@ export async function buildDatabaseManagementView(userId, env = {}, liveReport =
   return {
     text: lines.join("\n"),
     replyMarkup: inlineKeyboard([
-      [btn("🔍 Инспекция таблиц (Read-Only)", "own:db:read"), btn("🔒 Статус блокировки записи", "own:cfm:dbwrite")],
+      [btn("🔍 Инспекция таблиц", "own:db:read"), btn("🧪 Тест D1 R/W", "own:cfm:dbwrite")],
       [btn("🎧 Артисты и релизы", "cx:home"), btn("👤 Personal Workspace", "pw:home")],
       navRow("own:home")
     ])
@@ -323,6 +332,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     }
     const next = current === "gemini" ? "openrouter" : "gemini";
     updateSettings({ aiProvider: next });
+    await syncOwnerSettingsToD1(userId, env, { aiProvider: next });
     recordEvent("owner_ai_provider", `Switched provider to ${next}`, userId);
     await answerCallbackQuery(env, queryId, `Провайдер: ${next}`);
     const view = await buildAiManagementView(userId, env);
@@ -341,6 +351,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     const chosen = data.slice("own:ai:setm:".length).trim();
     if (chosen) {
       updateSettings({ activeModel: chosen });
+      await syncOwnerSettingsToD1(userId, env, { activeModel: chosen });
       recordEvent("owner_ai_model", `Модель -> ${chosen}`, userId);
     }
     await answerCallbackQuery(env, queryId, `Модель: ${chosen}`);
@@ -446,7 +457,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
   }
 
   if (data === "own:db:read") {
-    await answerCallbackQuery(env, queryId, "Проверяю базы Supabase…");
+    await answerCallbackQuery(env, queryId, "Проверяю базы данных…");
     const [cxPing, pwPing] = await Promise.all([
       pingDatabase(env, "cxrner", [
         "cxrner_public_releases",
@@ -459,10 +470,10 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     ]);
 
     const formatDbBlock = (title, res) => {
-      if (!res.configured) return `⚪ <b>${title}:</b> не настроена в Cloudflare Secrets`;
+      if (!res.configured) return `⚪ <b>${title}:</b> не привязана`;
       if (!res.reachable) return `🔴 <b>${title}:</b> недоступна (${esc(res.error)})`;
       const tblLines = (res.tableStats || []).map((t) =>
-        t.ok ? `  ▫️ <code>${esc(t.table)}</code>: <b>${t.count}</b> зап.` : `  ▫️ <code>${esc(t.table)}</code>: нет таблицы / закрыта`
+        t.ok ? `  ▫️ <code>${esc(t.table)}</code>: <b>${t.count}</b> зап.` : `  ▫️ <code>${esc(t.table)}</code>: нет таблицы`
       );
       return [
         `🟢 <b>${title}:</b> чтение OK (${esc(formatLatency(res.latencyMs))})`,
@@ -471,9 +482,12 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     };
 
     const report = renderCard([
-      formatDbBlock("CXRNER DB", cxPing),
+      formatDbBlock("CXRNER DB (Supabase)", cxPing),
       "",
-      formatDbBlock("Personal DB", pwPing)
+      formatDbBlock(
+        isD1Bound(env) ? "Personal DB (Cloudflare D1 · cxrner_personal)" : "Personal DB",
+        pwPing
+      )
     ]);
 
     const view = await buildDatabaseManagementView(userId, env, report);
@@ -494,6 +508,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     const current = getSettings(env).guestMode;
     const next = current === "info" ? "strict" : "info";
     updateSettings({ guestMode: next });
+    await syncOwnerSettingsToD1(userId, env, { guestMode: next });
     await answerCallbackQuery(env, queryId, `Гостевой режим: ${next}`);
     const view = await buildBotManagementView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
@@ -568,10 +583,10 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
           ? `🟢 <b>Gemini (${esc(aiPing.model)}):</b> OK за ${esc(formatLatency(aiPing.latencyMs))}`
           : `🔴 <b>Gemini:</b> ${esc(truncate(aiPing.error, 90))}`,
         cxPing.reachable
-          ? `🟢 <b>CXRNER DB:</b> OK за ${esc(formatLatency(cxPing.latencyMs))}`
+          ? `🟢 <b>CXRNER DB (Supabase):</b> OK за ${esc(formatLatency(cxPing.latencyMs))}`
           : `${cxPing.configured ? "🔴" : "⚪"} <b>CXRNER DB:</b> ${esc(cxPing.error)}`,
         pwPing.reachable
-          ? `🟢 <b>Personal DB:</b> OK за ${esc(formatLatency(pwPing.latencyMs))}`
+          ? `🟢 <b>Personal DB (${isD1Bound(env) ? "D1" : "Supabase"}):</b> OK за ${esc(formatLatency(pwPing.latencyMs))}`
           : `${pwPing.configured ? "🔴" : "⚪"} <b>Personal DB:</b> ${esc(pwPing.error)}`
       ])
     ].join("\n");
@@ -598,8 +613,8 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
   if (data === "own:cfm:dbwrite") {
     const modal = buildConfirmationModal(
       "dbwrite",
-      "Тестовая запись в аудит-лог БД",
-      "Будет создана диагностическая запись аудита в подключённых базах для проверки прав записи Service Role.",
+      "Проверка записи и чтения Personal DB (D1)",
+      "Будет выполнена реальная запись и чтение диагностического маркера в Cloudflare D1 (cxrner_personal). База Supabase CXRNER DB затронута НЕ будет.",
       "own:db"
     );
     await answerCallbackQuery(env, queryId);
@@ -647,25 +662,28 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
   }
 
   if (data === "own:do:dbwrite") {
-    const results = [];
-    if (await checkProjectConfigured(env, "cxrner")) {
-      try {
-        await insertRow(env, "cxrner", "cxrner_admin_audit_log", {
-          admin_id: String(userId),
-          action_type: "central_write_check",
-          target_type: "diagnostics",
-          target_id: "central_2_0",
-          details: { source: "cxrner_central", ok: true }
-        });
-        results.push("🟢 <b>CXRNER DB:</b> запись в <code>cxrner_admin_audit_log</code> успешна");
-      } catch (err) {
-        results.push(`🟡 <b>CXRNER DB:</b> ${esc(truncate(err?.message, 110))}`);
-      }
-    } else {
-      results.push("⚪ <b>CXRNER DB:</b> не настроена");
-    }
+    const results = [
+      "🔒 <b>CXRNER DB (Supabase):</b> остаётся в защищённом Read-Only режиме (без изменений)"
+    ];
 
-    if (await checkProjectConfigured(env, "personal")) {
+    if (isD1Bound(env)) {
+      try {
+        const d1 = createPersonalD1Service(env, userId);
+        const marker = `rw_probe_${Date.now()}`;
+        await d1.setSetting("last_rw_probe", marker);
+        const readBack = await d1.getSetting("last_rw_probe");
+        await d1.logActivity("diagnostics", "d1_rw_probe", marker, "Проверка записи и чтения D1");
+        if (readBack === marker) {
+          results.push(
+            "🟢 <b>Personal DB (Cloudflare D1 · cxrner_personal):</b> реальная запись + чтение прошли успешно"
+          );
+        } else {
+          results.push("🔴 <b>Personal DB (D1):</b> расхождение при контрольном чтении");
+        }
+      } catch (err) {
+        results.push(`🔴 <b>Personal DB (D1):</b> ${esc(truncate(err?.message, 120))}`);
+      }
+    } else if (await checkProjectConfigured(env, "personal")) {
       try {
         await insertRow(env, "personal", "central_audit_log", {
           actor_id: String(userId),
@@ -674,14 +692,14 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
         });
         results.push("🟢 <b>Personal DB:</b> запись в <code>central_audit_log</code> успешна");
       } catch (err) {
-        results.push(`🟡 <b>Personal DB:</b> выполни SQL-миграцию личной БД (${esc(truncate(err?.message, 80))})`);
+        results.push(`🟡 <b>Personal DB:</b> ${esc(truncate(err?.message, 100))}`);
       }
     } else {
-      results.push("⚪ <b>Personal DB:</b> не настроена");
+      results.push("⚪ <b>Personal DB:</b> привязка PERSONAL_DB не обнаружена");
     }
 
-    recordEvent("owner_db_write_test", "Checked DB write access", userId);
-    await answerCallbackQuery(env, queryId, "Проверка записи завершена");
+    recordEvent("owner_db_write_test", "Checked Personal DB write/read access", userId);
+    await answerCallbackQuery(env, queryId, "Проверка завершена");
     const view = await buildDatabaseManagementView(userId, env, renderCard(results));
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
@@ -692,6 +710,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     sys.recentErrors = [];
     sys.recentEvents = [];
     updateSettings({ customContextNote: "" });
+    await syncOwnerSettingsToD1(userId, env, { customContextNote: "" });
     recordEvent("owner_reset", "Cleared logs & custom AI context", userId);
     await answerCallbackQuery(env, queryId, "✅ Очищено");
     const view = await buildBotManagementView(
@@ -716,6 +735,7 @@ export async function handleOwnerContextFlow({ userId, chatId, text, env, sendMe
   const trimmed = text.trim();
   if (trimmed === "-") {
     updateSettings({ customContextNote: "" });
+    await syncOwnerSettingsToD1(userId, env, { customContextNote: "" });
     clearActiveFlow(userId);
     await sendMessageFn(env, chatId, "⚪ Дополнительный контекст AI очищен.", {
       replyMarkup: inlineKeyboard([navRow("own:ai")])
@@ -723,7 +743,9 @@ export async function handleOwnerContextFlow({ userId, chatId, text, env, sendMe
     return;
   }
 
-  updateSettings({ customContextNote: truncate(trimmed, 1200) });
+  const cleanCtx = truncate(trimmed, 1200);
+  updateSettings({ customContextNote: cleanCtx });
+  await syncOwnerSettingsToD1(userId, env, { customContextNote: cleanCtx });
   clearActiveFlow(userId);
   recordEvent("owner_ai_ctx_set", `Updated custom context (${trimmed.length} chars)`, userId);
   await sendMessageFn(

@@ -1,4 +1,10 @@
 import { generateReply } from "./ai/gemini.js";
+import {
+  hydrateOwnerStateFromD1,
+  isD1Bound,
+  persistOwnerChatTurnToD1,
+  syncOwnerSettingsToD1
+} from "./db/personal-d1-service.js";
 import { checkRateLimit, isAdmin, isOwner, validateUserInput } from "./security/access.js";
 import {
   appendChatTurn,
@@ -159,6 +165,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
 
   if (!chatId || !userId) return;
   touchUser(from);
+  await hydrateOwnerStateFromD1(userId, env);
 
   // Detect forwarded channel messages when owner is setting channel ID
   const activeFlow = getActiveFlow(userId);
@@ -166,6 +173,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   if (activeFlow?.type === "set_channel" && forwardedChat?.id && isOwner(userId, env)) {
     const detectedId = forwardedChat.username ? `@${forwardedChat.username}` : String(forwardedChat.id);
     updateSettings({ channelId: detectedId });
+    await syncOwnerSettingsToD1(userId, env, { channelId: detectedId });
     clearActiveFlow(userId);
     await sendMessage(
       env,
@@ -276,7 +284,9 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     recordEvent("command", "/status", userId);
     const aiReady = Boolean(env.GEMINI_API_KEY);
     const dbReady = Boolean(env.CXRNER_SUPABASE_URL && env.CXRNER_SUPABASE_SERVICE_ROLE_KEY);
-    const personalReady = Boolean(env.PERSONAL_SUPABASE_URL && env.PERSONAL_SUPABASE_SERVICE_ROLE_KEY);
+    const d1Bound = isD1Bound(env);
+    const personalReady =
+      d1Bound || Boolean(env.PERSONAL_SUPABASE_URL && env.PERSONAL_SUPABASE_SERVICE_ROLE_KEY);
     const settings = getSettings(env);
     await sendMessage(
       env,
@@ -286,8 +296,8 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
         renderCard([
           "🟢 <b>Telegram Bot API:</b> подключён",
           `${aiReady ? "🟢" : "⚪"} <b>Gemini AI:</b> ${aiReady ? esc(settings.activeModel) : "не настроен"}`,
-          `${dbReady ? "🟢" : "⚪"} <b>CXRNER DB:</b> ${dbReady ? "настроена" : "не настроена"}`,
-          `${personalReady ? "🟢" : "⚪"} <b>Personal DB:</b> ${personalReady ? "настроена" : "не настроена"}`,
+          `${dbReady ? "🟢" : "⚪"} <b>CXRNER DB:</b> ${dbReady ? "Supabase подключён" : "не настроена"}`,
+          `${personalReady ? "🟢" : "⚪"} <b>Personal DB:</b> ${d1Bound ? "Cloudflare D1 (cxrner_personal)" : personalReady ? "настроена" : "не настроена"}`,
           `📊 <b>AI-запросов:</b> ${sys.metrics.aiRequests} · Ошибок: ${sys.metrics.aiErrors}`
         ])
       ].join("\n"),
@@ -301,6 +311,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     const trimmed = text.trim();
     if (trimmed === "-") {
       updateSettings({ channelId: "" });
+      await syncOwnerSettingsToD1(userId, env, { channelId: "" });
       clearActiveFlow(userId);
       await sendMessage(env, chatId, "⚪ Канал публикации сброшен.", {
         replyMarkup: inlineKeyboard([navRow("set:home")])
@@ -309,6 +320,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     }
     if (/^(@[a-zA-Z0-9_]{4,}|-100\d{5,})$/.test(trimmed)) {
       updateSettings({ channelId: trimmed });
+      await syncOwnerSettingsToD1(userId, env, { channelId: trimmed });
       clearActiveFlow(userId);
       await sendMessage(env, chatId, `✅ Канал публикации сохранён: <code>${esc(trimmed)}</code>`, {
         replyMarkup: inlineKeyboard([navRow("set:home")])
@@ -386,9 +398,15 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   await sendChatAction(env, chatId, "typing");
 
   const answer = await generateReply(prompt, env, { userId });
-  if (getSettings(env).enableHistory) {
+  const settings = getSettings(env);
+  if (settings.enableHistory) {
     appendChatTurn(userId, "user", prompt);
     appendChatTurn(userId, "model", answer);
+    await persistOwnerChatTurnToD1(userId, env, {
+      userText: prompt,
+      modelText: answer,
+      modelUsed: settings.activeModel
+    });
   }
 
   const statusMsgId = statusMsg?.result?.message_id;

@@ -5,6 +5,11 @@ import {
   isOwner
 } from "../security/access.js";
 import {
+  clearOwnerChatHistoryInD1,
+  hydrateOwnerStateFromD1,
+  syncOwnerSettingsToD1
+} from "../db/personal-d1-service.js";
+import {
   clearActiveFlow,
   clearChatHistory,
   getSettings,
@@ -75,6 +80,7 @@ export async function handleCallbackQuery(callbackQuery, env) {
   }
 
   touchUser(from);
+  await hydrateOwnerStateFromD1(userId, env);
 
   // Rate limit protection
   const rl = checkRateLimit(userId, "ui");
@@ -152,15 +158,20 @@ export async function handleCallbackQuery(callbackQuery, env) {
       clearActiveFlow(userId);
       navigateTo(userId, "settings");
     } else if (data === "set:toggle:history") {
-      updateSettings({ enableHistory: !settings.enableHistory });
-      toast = !settings.enableHistory ? "🧠 Память диалога включена" : "⚪ Память диалога выключена";
+      const nextHist = !settings.enableHistory;
+      updateSettings({ enableHistory: nextHist });
+      await syncOwnerSettingsToD1(userId, env, { enableHistory: nextHist });
+      toast = nextHist ? "🧠 Память диалога включена" : "⚪ Память диалога выключена";
     } else if (data === "set:toggle:db") {
-      updateSettings({ enableDbContext: !settings.enableDbContext });
-      toast = !settings.enableDbContext ? "🗄 Контекст БД включён" : "⚪ Контекст БД выключен";
+      const nextDb = !settings.enableDbContext;
+      updateSettings({ enableDbContext: nextDb });
+      await syncOwnerSettingsToD1(userId, env, { enableDbContext: nextDb });
+      toast = nextDb ? "🗄 Контекст БД включён" : "⚪ Контекст БД выключен";
     } else if (data.startsWith("set:temp:")) {
       const val = Number(data.slice("set:temp:".length));
       if ([0.3, 0.65, 0.9].includes(val)) {
         updateSettings({ temperature: val });
+        await syncOwnerSettingsToD1(userId, env, { temperature: val });
         toast = `Температура генерации: ${val}`;
       }
     } else if (data === "set:mut:channel" && isOwner(userId, env)) {
@@ -190,6 +201,7 @@ export async function handleCallbackQuery(callbackQuery, env) {
   // Quick global AI clear if module not yet overriding
   if (data === "ai:clear" && !prefixHandlers.some((p) => p.prefix === "ai:")) {
     clearChatHistory(userId);
+    await clearOwnerChatHistoryInD1(userId, env);
     await answerCallbackQuery(env, queryId, "🧹 История диалога очищена");
     const view = buildSettingsScreen(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });

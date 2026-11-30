@@ -1,4 +1,9 @@
 import { generateReply } from "../ai/gemini.js";
+import {
+  clearOwnerChatHistoryInD1,
+  persistOwnerChatTurnToD1,
+  syncOwnerSettingsToD1
+} from "../db/personal-d1-service.js";
 import { checkRateLimit } from "../security/access.js";
 import {
   appendChatTurn,
@@ -76,9 +81,15 @@ async function executeQuickAiPrompt({ prompt, userId, chatId, messageId, env }) 
   await sendChatAction(env, chatId, "typing");
 
   const answer = await generateReply(prompt, env, { userId });
-  if (getSettings(env).enableHistory) {
+  const settings = getSettings(env);
+  if (settings.enableHistory) {
     appendChatTurn(userId, "user", prompt);
     appendChatTurn(userId, "model", answer);
+    await persistOwnerChatTurnToD1(userId, env, {
+      userText: prompt,
+      modelText: answer,
+      modelUsed: settings.activeModel
+    });
   }
 
   await editMessageText(env, chatId, messageId, `🟣 <b>CXRNER AI</b>\n\n${esc(answer)}`, {
@@ -119,11 +130,13 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
 
   if (data === "ai:toggle:db") {
     const settings = getSettings(env);
-    updateSettings({ enableDbContext: !settings.enableDbContext });
+    const nextDb = !settings.enableDbContext;
+    updateSettings({ enableDbContext: nextDb });
+    await syncOwnerSettingsToD1(userId, env, { enableDbContext: nextDb });
     await answerCallbackQuery(
       env,
       queryId,
-      !settings.enableDbContext ? "🗄 Контекст БД включён" : "⚪ Контекст БД выключен"
+      nextDb ? "🗄 Контекст БД включён" : "⚪ Контекст БД выключен"
     );
     const view = buildAiHomeView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
@@ -132,6 +145,7 @@ export async function handleAiCallback({ queryId, userId, chatId, messageId, dat
 
   if (data === "ai:clear") {
     clearChatHistory(userId);
+    await clearOwnerChatHistoryInD1(userId, env);
     recordEvent("ai_memory_clear", "Cleared conversation history", userId);
     await answerCallbackQuery(env, queryId, "🧹 Память диалога очищена");
     const view = buildAiHomeView(userId, env);

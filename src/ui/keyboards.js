@@ -131,8 +131,9 @@ export function personalWorkspaceKeyboard() {
     [btn("🗂 Проекты", "pw:cat:projects"), btn("✅ Задачи", "pw:cat:tasks")],
     [btn("📝 Заметки", "pw:cat:notes"), btn("💡 Идеи", "pw:cat:ideas")],
     [btn("📅 Планы", "pw:cat:plans"), btn("⏰ Напоминания", "pw:cat:reminders")],
-    [btn("⚙️ Рабочие процессы", "pw:cat:workflows"), btn("➕ Быстрая запись", "pw:add:tasks")],
-    [btn("🧠 AI-планировщик", "pw:aiplan")],
+    [btn("⚙️ Процессы", "pw:cat:workflows"), btn("🧠 Память AI", "pw:cat:memory")],
+    [btn("➕ Быстрая задача", "pw:add:tasks"), btn("📜 Активность", "pw:log")],
+    [btn("🎯 AI-планировщик", "pw:aiplan")],
     navRow("nav:back")
   ]);
 }

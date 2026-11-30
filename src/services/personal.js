@@ -1,5 +1,6 @@
 import { registerPersonalContextBuilder } from "../ai/context.js";
 import { generateReply } from "../ai/gemini.js";
+import { createPersonalD1Service, isD1Bound } from "../db/personal-d1-service.js";
 import {
   checkProjectConfigured,
   deleteRows,
@@ -27,7 +28,8 @@ export const PERSONAL_CATEGORIES = {
   ideas: { icon: "💡", title: "Идеи" },
   plans: { icon: "📅", title: "Планы" },
   reminders: { icon: "⏰", title: "Напоминания" },
-  workflows: { icon: "⚙️", title: "Рабочие процессы" }
+  workflows: { icon: "⚙️", title: "Рабочие процессы" },
+  memory: { icon: "🧠", title: "Память AI" }
 };
 
 function requireOwnerStrict(userId, env) {
@@ -36,10 +38,139 @@ function requireOwnerStrict(userId, env) {
   }
 }
 
+function normalizeD1Rows(category, rows = []) {
+  return rows.map((r) => {
+    switch (category) {
+      case "projects":
+        return {
+          id: r.id,
+          category: "projects",
+          title: r.title,
+          details: r.description || "",
+          status: r.status === "completed" ? "done" : r.status,
+          priority: r.priority || "normal",
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      case "tasks":
+        return {
+          id: r.id,
+          category: "tasks",
+          title: r.title,
+          details: r.details || "",
+          status: r.status === "done" ? "done" : r.status,
+          priority: r.priority || "normal",
+          project_id: r.project_id || null,
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      case "notes":
+        return {
+          id: r.id,
+          category: "notes",
+          title: r.title,
+          details: r.content || "",
+          status: r.isPinned || r.is_pinned ? "done" : "active",
+          priority: r.isPinned || r.is_pinned ? "pinned" : "normal",
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      case "ideas":
+        return {
+          id: r.id,
+          category: "ideas",
+          title: r.title,
+          details: r.summary || "",
+          status: r.status === "approved" ? "done" : r.status,
+          priority: `impact:${r.impact_score ?? 3}`,
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      case "plans":
+        return {
+          id: r.id,
+          category: "plans",
+          title: r.title,
+          details: r.content || "",
+          status: r.status === "completed" ? "done" : r.status,
+          priority: r.horizon || "weekly",
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      case "reminders":
+        return {
+          id: r.id,
+          category: "reminders",
+          title: r.title,
+          details: [r.remind_at ? `⏰ ${r.remind_at}` : "", r.note || ""].filter(Boolean).join(" · "),
+          status: r.status === "done" ? "done" : r.status,
+          priority: "normal",
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      case "workflows":
+      case "memory":
+        return {
+          id: r.id,
+          category,
+          title: r.memory_key,
+          details: r.content || "",
+          status: Number(r.importance) >= 5 ? "done" : "active",
+          priority: `imp:${r.importance ?? 3}`,
+          created_at: r.created_at,
+          updated_at: r.updated_at
+        };
+      default:
+        return r;
+    }
+  });
+}
+
+async function listD1CategoryItems(svc, category) {
+  switch (category) {
+    case "projects":
+      return normalizeD1Rows("projects", await svc.listProjects({ limit: 30 }));
+    case "tasks":
+      return normalizeD1Rows("tasks", await svc.listTasks({ limit: 40 }));
+    case "notes":
+      return normalizeD1Rows("notes", await svc.listNotes({ limit: 30 }));
+    case "ideas":
+      return normalizeD1Rows("ideas", await svc.listIdeas({ limit: 30 }));
+    case "plans":
+      return normalizeD1Rows("plans", await svc.listPlans({ limit: 30 }));
+    case "reminders":
+      return normalizeD1Rows("reminders", await svc.listReminders({ limit: 30 }));
+    case "workflows":
+      return normalizeD1Rows("workflows", await svc.listAiMemories({ category: "workflow", limit: 30 }));
+    case "memory": {
+      const allMem = await svc.listAiMemories({ limit: 30 });
+      return normalizeD1Rows(
+        "memory",
+        allMem.filter((m) => m.category !== "workflow")
+      );
+    }
+    default:
+      return [];
+  }
+}
+
 export async function listPersonalItems(userId, env = {}, category = null) {
   requireOwnerStrict(userId, env);
   const ownerId = String(userId);
 
+  // Primary: Cloudflare D1 (cxrner_personal)
+  if (isD1Bound(env)) {
+    const svc = createPersonalD1Service(env, ownerId);
+    if (category && PERSONAL_CATEGORIES[category]) {
+      const items = await listD1CategoryItems(svc, category);
+      return { storage: "d1", items };
+    }
+    const categories = Object.keys(PERSONAL_CATEGORIES);
+    const batches = await Promise.all(categories.map((cat) => listD1CategoryItems(svc, cat)));
+    return { storage: "d1", items: batches.flat() };
+  }
+
+  // Secondary legacy adapter check (only when D1 is not bound)
   if (await checkProjectConfigured(env, "personal")) {
     try {
       const query = {
@@ -54,7 +185,7 @@ export async function listPersonalItems(userId, env = {}, category = null) {
       const rows = await selectRows(env, "personal", "personal_items", query, 5000);
       return { storage: "supabase", items: Array.isArray(rows) ? rows : [] };
     } catch {
-      // Fallback if table personal_items is not migrated yet
+      // Fallback if legacy table is unavailable
     }
   }
 
@@ -66,12 +197,54 @@ export async function listPersonalItems(userId, env = {}, category = null) {
   return { storage: "memory", items: mem };
 }
 
-export async function addPersonalItem(userId, env = {}, { category, title, details = "" }) {
+export async function addPersonalItem(
+  userId,
+  env = {},
+  { category, title, details = "", projectId = null, taskId = null, remindAt = "" }
+) {
   requireOwnerStrict(userId, env);
   const cat = PERSONAL_CATEGORIES[category] ? category : "tasks";
+  const ownerId = String(userId);
+
+  // Primary: Cloudflare D1 (cxrner_personal)
+  if (isD1Bound(env)) {
+    const svc = createPersonalD1Service(env, ownerId);
+    let created = null;
+    if (cat === "projects") {
+      created = await svc.createProject({ title, description: details });
+    } else if (cat === "tasks") {
+      created = await svc.createTask({ title, details, projectId });
+    } else if (cat === "notes") {
+      created = await svc.createNote({ title, content: details, projectId });
+    } else if (cat === "ideas") {
+      created = await svc.createIdea({ title, summary: details, projectId });
+    } else if (cat === "plans") {
+      created = await svc.createPlan({ title, content: details, projectId });
+    } else if (cat === "reminders") {
+      created = await svc.createReminder({ title, note: details, remindAt, projectId, taskId });
+    } else if (cat === "workflows") {
+      created = await svc.upsertAiMemory({
+        memoryKey: title,
+        content: details || title,
+        category: "workflow",
+        importance: 4
+      });
+    } else if (cat === "memory") {
+      created = await svc.upsertAiMemory({
+        memoryKey: title,
+        content: details || title,
+        category: "context",
+        importance: 4
+      });
+    }
+
+    const [normalized] = normalizeD1Rows(cat, created ? [created] : []);
+    return { storage: "d1", item: normalized || created };
+  }
+
   const item = {
     id: generateShortId("pw"),
-    owner_telegram_id: String(userId),
+    owner_telegram_id: ownerId,
     category: cat,
     title: truncate(title, 180),
     details: truncate(details, 600),
@@ -99,6 +272,67 @@ export async function addPersonalItem(userId, env = {}, { category, title, detai
 export async function togglePersonalItemStatus(userId, env = {}, itemId) {
   requireOwnerStrict(userId, env);
   const ownerId = String(userId);
+  const id = String(itemId || "");
+
+  if (isD1Bound(env)) {
+    const svc = createPersonalD1Service(env, ownerId);
+    if (id.startsWith("tsk_")) {
+      const updated = await svc.toggleTask(id);
+      if (updated) return { ok: true, category: "tasks", status: updated.status };
+    } else if (id.startsWith("prj_")) {
+      const existing = await svc.getProject(id);
+      if (existing) {
+        const next = existing.status === "completed" ? "active" : "completed";
+        await svc.updateProject(id, { status: next });
+        return { ok: true, category: "projects", status: next === "completed" ? "done" : "active" };
+      }
+    } else if (id.startsWith("not_")) {
+      const existing = await svc.getNote(id);
+      if (existing) {
+        const nextPinned = !existing.isPinned;
+        await svc.updateNote(id, { isPinned: nextPinned });
+        return { ok: true, category: "notes", status: nextPinned ? "done" : "active" };
+      }
+    } else if (id.startsWith("ida_")) {
+      const existing = await svc.getIdea(id);
+      if (existing) {
+        const next = existing.status === "approved" ? "new" : "approved";
+        await svc.updateIdea(id, { status: next });
+        return { ok: true, category: "ideas", status: next === "approved" ? "done" : "active" };
+      }
+    } else if (id.startsWith("pln_")) {
+      const existing = await svc.getPlan(id);
+      if (existing) {
+        const next = existing.status === "completed" ? "active" : "completed";
+        await svc.updatePlan(id, { status: next });
+        return { ok: true, category: "plans", status: next === "completed" ? "done" : "active" };
+      }
+    } else if (id.startsWith("rem_")) {
+      const existing = await svc.getReminder(id);
+      if (existing) {
+        const next = existing.status === "done" ? "pending" : "done";
+        await svc.updateReminder(id, { status: next });
+        return { ok: true, category: "reminders", status: next };
+      }
+    } else if (id.startsWith("mem_")) {
+      const existing = await svc.getAiMemoryById(id);
+      if (existing) {
+        const nextImp = Number(existing.importance) >= 5 ? 3 : 5;
+        await svc.upsertAiMemory({
+          memoryKey: existing.memory_key,
+          content: existing.content,
+          category: existing.category,
+          importance: nextImp
+        });
+        return {
+          ok: true,
+          category: existing.category === "workflow" ? "workflows" : "memory",
+          status: nextImp >= 5 ? "done" : "active"
+        };
+      }
+    }
+    return { ok: false, category: "tasks" };
+  }
 
   if (await checkProjectConfigured(env, "personal")) {
     try {
@@ -106,7 +340,7 @@ export async function togglePersonalItemStatus(userId, env = {}, itemId) {
         env,
         "personal",
         "personal_items",
-        { select: "id,status,category", id: `eq.${itemId}`, owner_telegram_id: `eq.${ownerId}`, limit: "1" },
+        { select: "id,status,category", id: `eq.${id}`, owner_telegram_id: `eq.${ownerId}`, limit: "1" },
         4000
       );
       if (existing?.[0]) {
@@ -115,7 +349,7 @@ export async function togglePersonalItemStatus(userId, env = {}, itemId) {
           env,
           "personal",
           "personal_items",
-          { id: `eq.${itemId}`, owner_telegram_id: `eq.${ownerId}` },
+          { id: `eq.${id}`, owner_telegram_id: `eq.${ownerId}` },
           { status: nextStatus, updated_at: new Date().toISOString() },
           4000
         );
@@ -127,7 +361,7 @@ export async function togglePersonalItemStatus(userId, env = {}, itemId) {
   }
 
   const found = getSystemState().personalFallbackItems.find(
-    (it) => it.id === itemId && it.owner_telegram_id === ownerId
+    (it) => it.id === id && it.owner_telegram_id === ownerId
   );
   if (found) {
     found.status = found.status === "done" ? "active" : "done";
@@ -140,6 +374,23 @@ export async function togglePersonalItemStatus(userId, env = {}, itemId) {
 export async function removePersonalItem(userId, env = {}, itemId) {
   requireOwnerStrict(userId, env);
   const ownerId = String(userId);
+  const id = String(itemId || "");
+
+  if (isD1Bound(env)) {
+    const svc = createPersonalD1Service(env, ownerId);
+    if (id.startsWith("tsk_")) return { ok: await svc.deleteTask(id), category: "tasks" };
+    if (id.startsWith("prj_")) return { ok: await svc.deleteProject(id), category: "projects" };
+    if (id.startsWith("not_")) return { ok: await svc.deleteNote(id), category: "notes" };
+    if (id.startsWith("ida_")) return { ok: await svc.deleteIdea(id), category: "ideas" };
+    if (id.startsWith("pln_")) return { ok: await svc.deletePlan(id), category: "plans" };
+    if (id.startsWith("rem_")) return { ok: await svc.deleteReminder(id), category: "reminders" };
+    if (id.startsWith("mem_")) {
+      const existing = await svc.getAiMemoryById(id);
+      const cat = existing?.category === "workflow" ? "workflows" : "memory";
+      return { ok: await svc.deleteAiMemory(id), category: cat };
+    }
+    return { ok: false, category: "tasks" };
+  }
 
   if (await checkProjectConfigured(env, "personal")) {
     try {
@@ -147,7 +398,7 @@ export async function removePersonalItem(userId, env = {}, itemId) {
         env,
         "personal",
         "personal_items",
-        { id: `eq.${itemId}`, owner_telegram_id: `eq.${ownerId}` },
+        { id: `eq.${id}`, owner_telegram_id: `eq.${ownerId}` },
         4000
       );
       if (Array.isArray(deleted) && deleted.length > 0) {
@@ -159,7 +410,7 @@ export async function removePersonalItem(userId, env = {}, itemId) {
   }
 
   const list = getSystemState().personalFallbackItems;
-  const idx = list.findIndex((it) => it.id === itemId && it.owner_telegram_id === ownerId);
+  const idx = list.findIndex((it) => it.id === id && it.owner_telegram_id === ownerId);
   if (idx >= 0) {
     const [removed] = list.splice(idx, 1);
     return { ok: true, category: removed.category };
@@ -170,6 +421,37 @@ export async function removePersonalItem(userId, env = {}, itemId) {
 // Register owner-only context builder for AI Assistant
 registerPersonalContextBuilder(async (_query, userId, env) => {
   if (!isOwner(userId, env)) return "";
+
+  if (isD1Bound(env)) {
+    try {
+      const svc = createPersonalD1Service(env, userId);
+      const [projects, tasks, reminders, memories] = await Promise.all([
+        svc.listProjects({ status: "active", limit: 6 }),
+        svc.listTasks({ limit: 8 }),
+        svc.listReminders({ limit: 5 }),
+        svc.listAiMemories({ limit: 8 })
+      ]);
+
+      const lines = [];
+      for (const p of projects) {
+        lines.push(`- [Проект] ${sanitizeForPrompt(p.title, 110)} (${p.priority})`);
+      }
+      for (const t of tasks.filter((x) => x.status !== "done").slice(0, 6)) {
+        lines.push(`- [Задача] ${sanitizeForPrompt(t.title, 110)} (${t.priority})`);
+      }
+      for (const r of reminders.filter((x) => x.status === "pending").slice(0, 4)) {
+        lines.push(`- [Напоминание] ${sanitizeForPrompt(r.title, 100)}${r.remind_at ? ` @ ${sanitizeForPrompt(r.remind_at, 40)}` : ""}`);
+      }
+      for (const m of memories) {
+        lines.push(`- [Память/${m.category}] ${sanitizeForPrompt(m.memory_key, 60)}: ${sanitizeForPrompt(m.content, 140)}`);
+      }
+      if (lines.length === 0) return "";
+      return wrapUntrustedData("personal_d1_owner_only", lines.join("\n"));
+    } catch {
+      return "";
+    }
+  }
+
   const { items } = await listPersonalItems(userId, env);
   if (items.length === 0) return "";
   const lines = items.slice(0, 15).map((it) => {
@@ -181,8 +463,30 @@ registerPersonalContextBuilder(async (_query, userId, env) => {
 
 export async function buildPersonalHomeView(userId, env = {}) {
   requireOwnerStrict(userId, env);
-  const { storage, items } = await listPersonalItems(userId, env);
 
+  if (isD1Bound(env)) {
+    const svc = createPersonalD1Service(env, userId);
+    const overview = await svc.getWorkspaceOverview();
+    return {
+      text: [
+        renderHeader("Personal Workspace", "Изолированная база владельца · Cloudflare D1"),
+        renderCard([
+          renderKeyValues([
+            ["Хранилище", "🟢 Cloudflare D1 (<code>cxrner_personal</code>)"],
+            ["Активные проекты", String(overview.activeProjects)],
+            ["Задачи (в работе / готово)", `${overview.openTasks} / ${overview.doneTasks}`],
+            ["Заметки и идеи", `${overview.notesCount} / ${overview.ideasCount}`],
+            ["Планы и напоминания", `${overview.activePlans} / ${overview.pendingReminders}`],
+            ["Память AI / Реплик чата", `${overview.aiMemoriesCount} / ${overview.chatTurnsCount}`]
+          ])
+        ]),
+        "Физическая изоляция: привязка <code>PERSONAL_DB</code> отделена от Supabase лейбла и доступна только ID <code>881379104</code>."
+      ].join("\n"),
+      replyMarkup: personalWorkspaceKeyboard()
+    };
+  }
+
+  const { storage, items } = await listPersonalItems(userId, env);
   const activeTasks = items.filter((i) => i.category === "tasks" && i.status !== "done").length;
   const projects = items.filter((i) => i.category === "projects").length;
   const notesAndIdeas = items.filter((i) => i.category === "notes" || i.category === "ideas").length;
@@ -193,7 +497,12 @@ export async function buildPersonalHomeView(userId, env = {}) {
       renderHeader("Personal Workspace", "Изолированное рабочее пространство владельца"),
       renderCard([
         renderKeyValues([
-          ["Хранилище", storage === "supabase" ? "🟢 Personal Supabase DB" : "🟡 Сессионная память (БД не подключена / не мигрирована)"],
+          [
+            "Хранилище",
+            storage === "supabase"
+              ? "🟢 Personal Supabase DB"
+              : "🟡 Сессионная память (привязка PERSONAL_DB не обнаружена)"
+          ],
           ["Активные задачи", String(activeTasks)],
           ["Личные проекты", String(projects)],
           ["Заметки и идеи", String(notesAndIdeas)],
@@ -208,8 +517,9 @@ export async function buildPersonalHomeView(userId, env = {}) {
 
 export async function buildPersonalCategoryView(userId, env = {}, category) {
   requireOwnerStrict(userId, env);
-  const meta = PERSONAL_CATEGORIES[category] || PERSONAL_CATEGORIES.tasks;
-  const { items } = await listPersonalItems(userId, env, category);
+  const safeCat = PERSONAL_CATEGORIES[category] ? category : "tasks";
+  const meta = PERSONAL_CATEGORIES[safeCat];
+  const { storage, items } = await listPersonalItems(userId, env, safeCat);
   const visible = items.slice(0, 8);
 
   const lines =
@@ -231,15 +541,49 @@ export async function buildPersonalCategoryView(userId, env = {}, category) {
     ]);
   }
 
-  actionRows.push([btn(`➕ Добавить в «${meta.title}»`, `pw:add:${category}`)]);
+  actionRows.push([btn(`➕ Добавить в «${meta.title}»`, `pw:add:${safeCat}`)]);
   actionRows.push(navRow("pw:home"));
 
   return {
     text: [
-      renderHeader(`${meta.icon} ${meta.title}`, `Personal Workspace · Записей: ${items.length}`),
+      renderHeader(
+        `${meta.icon} ${meta.title}`,
+        `Personal Workspace (${storage === "d1" ? "D1" : "Session"}) · Записей: ${items.length}`
+      ),
       renderCard(lines)
     ].join("\n"),
     replyMarkup: inlineKeyboard(actionRows)
+  };
+}
+
+export async function buildPersonalActivityView(userId, env = {}) {
+  requireOwnerStrict(userId, env);
+  if (!isD1Bound(env)) {
+    return {
+      text: [
+        renderHeader("📜 Журнал активности", "Personal Workspace"),
+        renderCard(["Подключи D1-привязку <code>PERSONAL_DB</code> для хранения постоянного журнала действий."])
+      ].join("\n"),
+      replyMarkup: inlineKeyboard([navRow("pw:home")])
+    };
+  }
+
+  const svc = createPersonalD1Service(env, userId);
+  const logs = await svc.listActivityLog({ limit: 12 });
+  const lines =
+    logs.length > 0
+      ? logs.map(
+          (l) =>
+            `• <code>${esc(String(l.created_at || "").slice(11, 19))}</code> [${esc(l.entity_type)}:${esc(l.action_type)}] ${esc(l.summary)}`
+        )
+      : ["Записей активности пока нет."];
+
+  return {
+    text: [
+      renderHeader("📜 Журнал активности", "Последние операции в cxrner_personal"),
+      renderCard(lines)
+    ].join("\n"),
+    replyMarkup: inlineKeyboard([[btn("🔄 Обновить журнал", "pw:log")], navRow("pw:home")])
   };
 }
 
@@ -254,6 +598,15 @@ export async function handlePersonalCallback({ queryId, userId, chatId, messageI
     navigateTo(userId, "pw:home");
     await answerCallbackQuery(env, queryId);
     const view = await buildPersonalHomeView(userId, env);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "pw:log") {
+    clearActiveFlow(userId);
+    navigateTo(userId, "pw:log");
+    await answerCallbackQuery(env, queryId);
+    const view = await buildPersonalActivityView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -332,6 +685,19 @@ export async function handlePersonalCallback({ queryId, userId, chatId, messageI
       { userId, skipHistory: true }
     );
 
+    if (isD1Bound(env)) {
+      try {
+        const svc = createPersonalD1Service(env, userId);
+        await svc.createPlan({
+          title: `AI-план (${new Date().toISOString().slice(0, 10)})`,
+          content: answer,
+          horizon: "weekly"
+        });
+      } catch {
+        // Non-fatal if D1 write fails
+      }
+    }
+
     await editMessageText(
       env,
       chatId,
@@ -343,6 +709,9 @@ export async function handlePersonalCallback({ queryId, userId, chatId, messageI
 }
 
 handlePersonalCallback.renderScreen = async (screenName, userId, env) => {
+  if (screenName === "pw:log") {
+    return buildPersonalActivityView(userId, env);
+  }
   if (screenName.startsWith("pw:cat:")) {
     return buildPersonalCategoryView(userId, env, screenName.slice("pw:cat:".length));
   }
@@ -361,12 +730,12 @@ export async function handlePersonalAddFlow({ userId, chatId, text, flow, env, s
   }
 
   const category = flow?.category || "tasks";
-  await addPersonalItem(userId, env, { category, title, details });
+  const { storage } = await addPersonalItem(userId, env, { category, title, details });
   clearActiveFlow(userId);
-  recordEvent("personal_add", `Added ${category}`, userId);
+  recordEvent("personal_add", `Added ${category} (${storage})`, userId);
 
   const view = await buildPersonalCategoryView(userId, env, category);
-  await sendMessageFn(env, chatId, `✅ Запись сохранена.\n\n${view.text}`, {
+  await sendMessageFn(env, chatId, `✅ Запись сохранена${storage === "d1" ? " в D1 (<code>cxrner_personal</code>)" : ""}.\n\n${view.text}`, {
     replyMarkup: view.replyMarkup
   });
 }

@@ -6,11 +6,26 @@ import {
   createPersonalAdapter,
   PERSONAL_WORKSPACE_TABLES
 } from "./personal-adapter.js";
+import {
+  createPersonalD1Service,
+  isD1Bound,
+  PERSONAL_D1_TABLES,
+  PersonalDatabaseService
+} from "./personal-d1-service.js";
+import { getOwnerId } from "../security/access.js";
 import { createDataGateway } from "./gateway.js";
 
 export const DEFAULT_CXRNER_TABLES = CXRNER_ECOSYSTEM_TABLES;
 export const DEFAULT_PERSONAL_TABLES = PERSONAL_WORKSPACE_TABLES;
-export { createCxrnerAdapter, createPersonalAdapter, createDataGateway };
+export {
+  createCxrnerAdapter,
+  createPersonalAdapter,
+  createDataGateway,
+  createPersonalD1Service,
+  isD1Bound,
+  PERSONAL_D1_TABLES,
+  PersonalDatabaseService
+};
 
 function resolveAdapter(env = {}, project) {
   if (project === "cxrner") return createCxrnerAdapter(env);
@@ -55,10 +70,29 @@ export async function deleteRows(env, project, table, filters = {}, timeoutMs = 
 }
 
 export async function checkProjectConfigured(env, project) {
+  if (project === "personal" && isD1Bound(env)) {
+    return true;
+  }
   return resolveAdapter(env, project).isConfigured();
 }
 
 export async function pingDatabase(env, project, probeTables = []) {
+  if (project === "personal" && isD1Bound(env)) {
+    const d1Svc = createPersonalD1Service(env, getOwnerId(env));
+    const health = await d1Svc.inspectHealth();
+    return {
+      configured: true,
+      reachable: health.reachable && Boolean(health.schemaReady),
+      engine: "d1",
+      latencyMs: health.latencyMs || 0,
+      error: !health.reachable
+        ? health.error
+        : !health.schemaReady
+          ? `Не применены миграции D1 (отсутствуют: ${health.missingTables.join(", ")})`
+          : "",
+      tableStats: health.tableStats || []
+    };
+  }
   const adapter = resolveAdapter(env, project);
   return probeTables.length > 0 ? adapter.ping(probeTables) : adapter.ping();
 }

@@ -10,7 +10,11 @@
     "tail": "wrangler tail",
     "set-webhook": "node scripts/set-webhook.mjs",
     "check": "node scripts/check-syntax.mjs",
-    "test": "node scripts/check-syntax.mjs && node --test tests/*.test.js"
+    "test": "node scripts/check-syntax.mjs && node --test tests/*.test.js",
+    "d1:list:local": "wrangler d1 migrations list cxrner_personal --local",
+    "d1:migrate:local": "wrangler d1 migrations apply cxrner_personal --local",
+    "d1:list:remote": "wrangler d1 migrations list cxrner_personal --remote",
+    "d1:migrate:remote": "wrangler d1 migrations apply cxrner_personal --remote"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
