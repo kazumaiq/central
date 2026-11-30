@@ -102,11 +102,17 @@ function seedDraft() {
   });
 }
 
-test("Stage 12: preview keyboard shows all 6 editing controls; edit applies, keeps links, supports undo", async () => {
+const J = (o) => JSON.stringify(o);
+
+test("Stage 12: preview keyboard shows all 6 editing controls; edit goes through proposal -> accept -> undo", async () => {
   resetStoreForTests();
   resetSecurityStateForTests();
   const calls = [];
-  let ai = "<b>🎧 PANDEMXNIUM — TUBA</b>\n\nХардтекк на 150 BPM: жёстко и плотно.\n\n🔗 <a href=\"https://music.apple.com/x\">Слушать</a>";
+  const ai = J({
+    changes: [{ index: 1, html: "Хардтекк на 150 BPM: жёстко и плотно." }],
+    remove: [],
+    summary: "Живее"
+  });
   const env = mkEnv(calls, () => ai);
   const d = seedDraft();
 
@@ -119,29 +125,35 @@ test("Stage 12: preview keyboard shows all 6 editing controls; edit applies, kee
   assert.ok(kb.every((b) => Buffer.byteLength(b.callback_data || "") <= 64));
 
   await cb(env, `cs:ed:do:live:${d.id}`);
+  assert.equal(getDraft(d.id).text, SRC, "draft must not change before acceptance");
+  assert.ok(getDraft(d.id).pendingEdit);
+
+  await cb(env, `cs:ed:acc:${d.id}`);
   const after = getDraft(d.id);
-  assert.ok(after.text.includes("150 BPM"));
+  assert.ok(after.text.includes("жёстко и плотно"));
   assert.ok(after.text.includes("https://music.apple.com/x"));
-  assert.equal(after.prevText, SRC);
+  assert.equal(after.history.at(-1).text, SRC);
 
   await cb(env, `cs:ed:undo:${d.id}`);
   assert.equal(getDraft(d.id).text, SRC);
 });
 
-test("Stage 12: rewrite that invents numbers is rejected; lost link is restored; text unchanged on AI failure", async () => {
+test("Stage 12: rewrite that invents numbers or loses a link is rejected; AI failure keeps text", async () => {
   resetStoreForTests();
   resetSecurityStateForTests();
   const calls = [];
-  let ai = "<b>PANDEMXNIUM — TUBA</b>\n\n10 000 прослушиваний за неделю!";
+  let ai = J({ changes: [{ index: 1, html: "10 000 прослушиваний за неделю!" }], remove: [] });
   const env = mkEnv(calls, () => ai);
   const d = seedDraft();
 
   await cb(env, `cs:ed:do:live:${d.id}`);
-  assert.equal(getDraft(d.id).text, SRC, "invented numbers must be rejected");
+  assert.equal(getDraft(d.id).text, SRC);
+  assert.equal(getDraft(d.id).pendingEdit, null, "invented numbers must be rejected");
 
-  ai = "<b>PANDEMXNIUM — TUBA</b>\n\nХардтекк, 150 BPM, без воды.";
+  ai = J({ changes: [{ index: 2, html: "Без ссылки" }], remove: [] });
   await cb(env, `cs:ed:do:short:${d.id}`);
-  assert.ok(getDraft(d.id).text.includes("https://music.apple.com/x"), "lost link must be restored");
+  assert.equal(getDraft(d.id).pendingEdit, null, "lost link must reject the edit");
+  assert.equal(getDraft(d.id).text, SRC);
 
   const env2 = mkEnv(calls, () => "");
   env2.__geminiFetch = async () => new Response("err", { status: 500 });
@@ -150,19 +162,28 @@ test("Stage 12: rewrite that invents numbers is rejected; lost link is restored;
   assert.equal(getDraft(d2.id).text, SRC);
 });
 
-test("Stage 12: style menu lists presets; headline mode keeps body identical", async () => {
+test("Stage 12: style menu lists presets; headline mode edits only the headline", async () => {
   resetStoreForTests();
   resetSecurityStateForTests();
   const calls = [];
-  const env = mkEnv(calls, () => "<b>⚡ PANDEMXNIUM: TUBA ЛОМАЕТ БАСС</b>\n\nДругой текст, который AI не должен менять.");
+  const env = mkEnv(calls, () =>
+    J({
+      changes: [
+        { index: 0, html: "<b>⚡ PANDEMXNIUM — TUBA ЛОМАЕТ БАСС</b>" },
+        { index: 1, html: "Другой текст, который AI не должен менять." }
+      ],
+      remove: []
+    })
+  );
   const d = seedDraft();
   await cb(env, `cs:ed:sty:${d.id}`);
   const menu = calls.filter((c) => c.method === "editMessageText").pop().payload.reply_markup.inline_keyboard.flat();
   assert.ok(menu.some((b) => b.callback_data === `cs:ed:do:st_club:${d.id}`));
 
   await cb(env, `cs:ed:do:hl:${d.id}`);
+  await cb(env, `cs:ed:acc:${d.id}`);
   const t = getDraft(d.id).text;
-  assert.ok(t.startsWith("<b>⚡ PANDEMXNIUM: TUBA ЛОМАЕТ БАСС</b>"));
+  assert.ok(t.startsWith("<b>⚡ PANDEMXNIUM — TUBA ЛОМАЕТ БАСС</b>"));
   assert.ok(t.includes("Жёсткий хардтекк, 150 BPM."));
   assert.ok(!t.includes("Другой текст"));
 });

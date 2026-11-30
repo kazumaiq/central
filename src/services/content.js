@@ -22,11 +22,18 @@ import {
   getEditModeTitle,
   isValidEditMode,
   layoutHintFor,
-  rewritePost,
   sanitizeTelegramHtml,
   validatePostHtml,
   visibleLength
 } from "./editorial.js";
+import {
+  EDIT_MODE_LABELS,
+  QUICK_COMMANDS,
+  blockLabel,
+  patchParamsForMode,
+  patchPost,
+  splitBlocks
+} from "./smart-editor.js";
 import { fetchUnifiedReleases } from "./cxrner.js";
 import {
   analyzeMusicLink,
@@ -409,9 +416,159 @@ export async function buildDraftPreviewScreen(draft, userId, env = {}) {
     replyMarkup: contentPreviewKeyboard(draft.id, {
       isOwnerUser: owner,
       targetChannel,
-      canUndo: Boolean(draft.prevText)
+      canUndo: (draft.history || []).length > 0
     })
   };
+}
+
+function pushDraftHistory(draft, pe = {}) {
+  const history = [
+    ...(draft.history || []),
+    {
+      text: draft.text,
+      at: new Date().toISOString(),
+      instruction: truncate(String(pe.instruction || ""), 200),
+      mode: pe.mode || ""
+    }
+  ];
+  return history.slice(-20);
+}
+
+export function buildEditorHomeView(draft, banner = "") {
+  const mode = draft.editMode && draft.editMode !== "auto" ? draft.editMode : null;
+  const modeLabel = mode ? EDIT_MODE_LABELS[mode] : "авто (по умолчанию LOCAL PATCH)";
+  const mark = (m) => (mode === m ? "● " : "");
+  const quickRows = [];
+  const entries = Object.entries(QUICK_COMMANDS);
+  for (let i = 0; i < entries.length; i += 2) {
+    quickRows.push(
+      entries.slice(i, i + 2).map(([key, qc]) => btn(qc.title, `cs:ed:q:${key}:${draft.id}`))
+    );
+  }
+  return {
+    text: [
+      renderHeader("✏️ Умный редактор", "PATCH, NOT REWRITE"),
+      ...(banner ? [`<b>${esc(banner)}</b>`, ""] : []),
+      `🎛 <b>Режим:</b> ${modeLabel}`,
+      `🕘 <b>Версий в истории:</b> ${(draft.history || []).length}`,
+      "",
+      "Напиши обычным сообщением, что поправить — я изменю только нужное и покажу сравнение. Примеры:",
+      "• <i>Сократи второй абзац</i>",
+      "• <i>Сделай вступление живее</i>",
+      "• <i>Убери пафос, не трогай заголовок</i>",
+      "• <i>Сделай последний абзац сильнее</i>",
+      "",
+      "Ссылки, имена, числа, даты и @username защищены. Свой готовый текст — сообщением, начатым с <code>=</code>.",
+      "Или выбери быструю правку:"
+    ].join("\n"),
+    replyMarkup: inlineKeyboard([
+      ...quickRows,
+      [
+        btn(`${mark("local")}LOCAL`, `cs:ed:mode:local:${draft.id}`),
+        btn(`${mark("style")}STYLE`, `cs:ed:mode:style:${draft.id}`),
+        btn(`${mark("full")}FULL`, `cs:ed:mode:full:${draft.id}`),
+        btn("Авто", `cs:ed:mode:auto:${draft.id}`)
+      ],
+      ...((draft.history || []).length ? [[btn("↩️ Вернуть прежний текст", `cs:ed:undo:${draft.id}`)]] : []),
+      [btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+    ])
+  };
+}
+
+function plainClip(html = "", max = 300) {
+  return esc(truncate(stripHtml(html).replace(/\s+/g, " ").trim(), max));
+}
+
+export function buildProposalView(draft, pe) {
+  const before = splitBlocks(pe.baseText);
+  const lines = [
+    renderHeader("Правки редактора", `${EDIT_MODE_LABELS[pe.mode] || pe.mode} · ${pe.scopeLabel}`),
+    `📝 <i>${esc(truncate(pe.displayInstruction || pe.instruction, 220))}</i>`,
+    ...(pe.summary ? [`💡 ${esc(truncate(pe.summary, 240))}`] : []),
+    "",
+    `✏️ <b>Изменено блоков:</b> ${pe.changes.length} · ✅ <b>Без изменений:</b> ${pe.unchanged}`,
+    `📏 <b>Длина:</b> ${visibleLength(pe.baseText)} → ${visibleLength(pe.newText)} симв.`
+  ];
+  const shown = pe.changes.slice(0, 4);
+  for (const ch of shown) {
+    const label = ch.kind === "added" ? "Новый блок" : blockLabel(ch.index, before);
+    lines.push("", `<b>${esc(label)}</b>${ch.kind === "removed" ? " — удалён" : ""}`);
+    if (ch.before) lines.push(`❌ <i>Было:</i> ${plainClip(ch.before, 260)}`);
+    if (ch.after) {
+      lines.push(
+        `✅ <i>Стало:</i> ${visibleLength(ch.after) <= 420 ? ch.after : plainClip(ch.after, 320)}`
+      );
+    }
+  }
+  if (pe.changes.length > shown.length) lines.push("", `…и ещё блоков: ${pe.changes.length - shown.length}`);
+  lines.push("", "🔒 <i>Остальной текст, ссылки и защищённые элементы сохранены. Черновик не заменён до подтверждения.</i>");
+  for (const n of pe.notes || []) lines.push(`ℹ️ ${esc(n)}`);
+
+  let text = lines.join("\n");
+  if (text.length > 3900) {
+    text = [
+      renderHeader("Правки редактора", `${EDIT_MODE_LABELS[pe.mode] || pe.mode} · ${pe.scopeLabel}`),
+      `✏️ Изменено блоков: ${pe.changes.length} · без изменений: ${pe.unchanged}`,
+      `📏 ${visibleLength(pe.baseText)} → ${visibleLength(pe.newText)} симв.`,
+      "Правка большая — открой «👁 Полный предпросмотр», чтобы увидеть новую версию целиком.",
+      "🔒 Черновик не заменён до подтверждения."
+    ].join("\n");
+  }
+
+  return {
+    text,
+    replyMarkup: inlineKeyboard([
+      [btn("✅ Принять правки", `cs:ed:acc:${draft.id}`), btn("↩️ Отменить", `cs:ed:can:${draft.id}`)],
+      [btn("🔄 Ещё раз", `cs:ed:rep:${draft.id}`), btn("✏️ Дополнить инструкцию", `cs:ed:add:${draft.id}`)],
+      [btn("👁 Полный предпросмотр", `cs:ed:full:${draft.id}`)]
+    ])
+  };
+}
+
+/**
+ * Runs the patch engine on the CURRENT draft text and stores a pending proposal.
+ * The draft text itself is never replaced until the owner presses «Принять правки».
+ */
+async function runEditProposal({ draft, instruction, displayInstruction, forced = {}, userId, env }) {
+  const fresh = getDraft(draft.id) || draft;
+  const hasMedia = Boolean(fresh.photoFileId || fresh.coverUrl);
+  const effectiveForced = { ...forced };
+  if (fresh.editMode && fresh.editMode !== "auto") effectiveForced.mode = fresh.editMode;
+
+  const result = await patchPost({ draft: fresh, instruction, forced: effectiveForced, env, userId, hasMedia });
+  const resetMode = fresh.editMode === "full" ? { editMode: "auto" } : {};
+
+  if (!result.ok) {
+    saveDraft({ ...fresh, ...resetMode, pendingEdit: null });
+    return buildEditorHomeView(getDraft(fresh.id), `⚠️ ${result.reason}`);
+  }
+  if (result.changes.length === 0) {
+    saveDraft({ ...fresh, ...resetMode, pendingEdit: null });
+    return buildEditorHomeView(getDraft(fresh.id), `ℹ️ ${result.notes.join(" ")}`);
+  }
+
+  const pe = {
+    instruction,
+    displayInstruction: displayInstruction || instruction,
+    forced,
+    mode: result.mode,
+    scopeLabel: result.scopeLabel,
+    baseText: sanitizeTelegramHtml(fresh.text || ""),
+    newText: result.html,
+    changes: result.changes,
+    unchanged: result.unchanged,
+    summary: result.summary,
+    notes: result.notes,
+    createdAt: new Date().toISOString()
+  };
+  // Keep draft.text untouched; remember the baseline so stale proposals can be detected.
+  const saved = saveDraft({
+    ...fresh,
+    ...resetMode,
+    originalText: fresh.originalText || pe.baseText,
+    pendingEdit: pe
+  });
+  return buildProposalView(saved, pe);
 }
 
 export function buildDraftDesignView(draft) {
@@ -1091,7 +1248,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         replyMarkup: contentPreviewKeyboard(draft.id, {
           isOwnerUser: isOwner(userId, env),
           targetChannel,
-          canUndo: Boolean(draft.prevText)
+          canUndo: (draft.history || []).length > 0
         })
       });
       return;
@@ -1202,10 +1359,17 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
   if (data.startsWith("cs:ed:")) {
     const rest = data.slice("cs:ed:".length);
     const [action, ...parts] = rest.split(":");
-    const draftIdFromParts = parts[parts.length - 1];
-    const draft = getDraft(draftIdFromParts);
+    const draft = getDraft(parts[parts.length - 1]);
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
+      return;
+    }
+
+    if (action === "menu") {
+      setActiveFlow(userId, { type: "content_edit", draftId: draft.id });
+      await answerCallbackQuery(env, queryId);
+      const view = buildEditorHomeView(draft);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
       return;
     }
 
@@ -1221,36 +1385,127 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         messageId,
         [
           renderHeader("Изменить стиль", "Факты и ссылки сохраняются"),
-          "Выбери подачу — содержание поста не изменится, только тон и оформление:"
+          "Выбери подачу — правка покажется в сравнении, черновик не изменится до твоего подтверждения:"
         ].join("\n"),
         { replyMarkup: inlineKeyboard(rows) }
       );
       return;
     }
 
+    if (action === "mode") {
+      const chosen = parts[0];
+      const next = ["local", "style", "full", "auto"].includes(chosen) ? chosen : "auto";
+      const updated = saveDraft({ ...draft, editMode: next });
+      await answerCallbackQuery(env, queryId, `Режим: ${EDIT_MODE_LABELS[next] || "авто (LOCAL PATCH)"}`);
+      const view = buildEditorHomeView(updated);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+
     if (action === "undo") {
-      if (!draft.prevText) {
+      const history = [...(draft.history || [])];
+      const last = history.pop();
+      if (!last) {
         await answerCallbackQuery(env, queryId, "Нечего откатывать", true);
         return;
       }
       const restored = saveDraft({
         ...draft,
-        text: draft.prevText,
-        prevText: null,
+        text: last.text,
+        history,
+        pendingEdit: null,
         status: "draft",
         pendingConfirmChannelKey: null,
         pendingConfirmChatId: null
       });
-      await answerCallbackQuery(env, queryId, "↩️ Возвращён предыдущий текст");
+      await answerCallbackQuery(env, queryId, "↩️ Возвращена предыдущая версия");
       const view = await buildDraftPreviewScreen(restored, userId, env);
       await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
       return;
     }
 
-    if (action === "do") {
-      const modeKey = parts[0];
-      if (!isValidEditMode(modeKey)) {
-        await answerCallbackQuery(env, queryId, "Неизвестный режим", true);
+    if (action === "acc") {
+      const pe = draft.pendingEdit;
+      if (!pe) {
+        await answerCallbackQuery(env, queryId, "Нет правок для применения", true);
+        return;
+      }
+      if (pe.baseText !== sanitizeTelegramHtml(draft.text || "")) {
+        await answerCallbackQuery(env, queryId, "Черновик изменился — повтори правку", true);
+        saveDraft({ ...draft, pendingEdit: null });
+        return;
+      }
+      const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
+      const check = validatePostHtml(pe.newText, { hasMedia });
+      if (!check.ok) {
+        await answerCallbackQuery(env, queryId, `⛔ ${check.errors[0]}`.slice(0, 190), true);
+        return;
+      }
+      const accepted = saveDraft({
+        ...draft,
+        originalText: draft.originalText || draft.text,
+        history: pushDraftHistory(draft, pe),
+        text: pe.newText,
+        pendingEdit: null,
+        status: "draft",
+        pendingConfirmChannelKey: null,
+        pendingConfirmChatId: null
+      });
+      setActiveFlow(userId, { type: "content_edit", draftId: accepted.id });
+      await answerCallbackQuery(env, queryId, "✅ Правки приняты");
+      const view = await buildDraftPreviewScreen(accepted, userId, env);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        `<b>✅ Правки приняты.</b> Напиши следующую инструкцию или выбери действие ниже.\n\n${view.text}`.slice(0, 4096),
+        { replyMarkup: view.replyMarkup }
+      );
+      return;
+    }
+
+    if (action === "can") {
+      saveDraft({ ...draft, pendingEdit: null });
+      setActiveFlow(userId, { type: "content_edit", draftId: draft.id });
+      await answerCallbackQuery(env, queryId, "↩️ Правки отменены");
+      const view = buildEditorHomeView({ ...draft, pendingEdit: null }, "↩️ Правки отменены, черновик не изменён.");
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+
+    if (action === "add") {
+      if (!draft.pendingEdit) {
+        await answerCallbackQuery(env, queryId, "Нет активной правки", true);
+        return;
+      }
+      setActiveFlow(userId, { type: "content_edit", draftId: draft.id, append: true });
+      await answerCallbackQuery(env, queryId, "Напиши дополнение к инструкции");
+      await sendMessage(
+        env,
+        chatId,
+        `✏️ <b>Дополни инструкцию</b> одним сообщением. Текущая:\n<i>${esc(truncate(draft.pendingEdit.instruction, 300))}</i>`
+      );
+      return;
+    }
+
+    if (action === "full") {
+      if (!draft.pendingEdit) {
+        await answerCallbackQuery(env, queryId, "Нет активной правки", true);
+        return;
+      }
+      await answerCallbackQuery(env, queryId, "Отправляю полный предпросмотр новой версии…");
+      const media = draft.photoFileId || draft.coverUrl;
+      if (media) {
+        await sendPhoto(env, chatId, media, draft.pendingEdit.newText, { parseMode: "HTML" });
+      } else {
+        await sendMessage(env, chatId, draft.pendingEdit.newText, { parseMode: "HTML" });
+      }
+      return;
+    }
+
+    if (action === "rep") {
+      if (!draft.pendingEdit) {
+        await answerCallbackQuery(env, queryId, "Нет активной правки", true);
         return;
       }
       const rl = checkRateLimit(userId, "ai");
@@ -1258,40 +1513,62 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         await answerCallbackQuery(env, queryId, `Подожди ${rl.retryAfterSec} сек.`, true);
         return;
       }
-      await answerCallbackQuery(env, queryId, `${getEditModeTitle(modeKey)}…`);
-      await editMessageText(
-        env,
-        chatId,
-        messageId,
-        `✨ <b>Editorial Engine</b> · ${esc(getEditModeTitle(modeKey))}…`
-      );
-      await sendChatAction(env, chatId, "typing");
-
-      const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
-      const result = await rewritePost({ draft, modeKey, env, userId, hasMedia });
-
-      let current = draft;
-      let banner = "";
-      if (result.ok && result.html !== sanitizeTelegramHtml(draft.text || "")) {
-        current = saveDraft({
-          ...draft,
-          prevText: draft.text,
-          text: result.html,
-          status: "draft",
-          pendingConfirmChannelKey: null,
-          pendingConfirmChatId: null
-        });
-        banner = `✅ ${getEditModeTitle(modeKey)}: готово${result.usedAi ? "" : " (локальное оформление)"}. ${result.notes.join(" ")}`;
-      } else if (result.ok) {
-        banner = `ℹ️ ${result.notes.join(" ") || "Изменений нет."}`;
-      } else {
-        banner = `⚠️ ${result.reason}`;
-      }
-
-      const view = await buildDraftPreviewScreen(current, userId, env);
-      await editMessageText(env, chatId, messageId, `<b>${esc(banner)}</b>\n\n${view.text}`.slice(0, 4096), {
-        replyMarkup: view.replyMarkup
+      await answerCallbackQuery(env, queryId, "Пробую ещё раз…");
+      await editMessageText(env, chatId, messageId, "🔄 <b>Умный редактор</b> · Готовлю другой вариант правки…");
+      const view = await runEditProposal({
+        draft,
+        instruction: `${draft.pendingEdit.instruction}\n(Предложи другой вариант правки, отличающийся от предыдущего.)`,
+        displayInstruction: draft.pendingEdit.instruction,
+        forced: draft.pendingEdit.forced || {},
+        userId,
+        env
       });
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+
+    if (action === "q" || action === "do") {
+      const key = parts[0];
+      let instruction;
+      let forced = {};
+      let title;
+      if (action === "q") {
+        const qc = QUICK_COMMANDS[key];
+        if (!qc) {
+          await answerCallbackQuery(env, queryId, "Неизвестная команда", true);
+          return;
+        }
+        instruction = qc.instruction;
+        forced = { mode: qc.edit, scope: qc.scope || null };
+        title = qc.title;
+      } else {
+        if (!isValidEditMode(key)) {
+          await answerCallbackQuery(env, queryId, "Неизвестный режим", true);
+          return;
+        }
+        const pp = patchParamsForMode(key);
+        instruction = pp.instruction;
+        forced = pp.forced;
+        title = pp.title;
+      }
+      const rl = checkRateLimit(userId, "ai");
+      if (!rl.allowed) {
+        await answerCallbackQuery(env, queryId, `Подожди ${rl.retryAfterSec} сек.`, true);
+        return;
+      }
+      await answerCallbackQuery(env, queryId, `${title}…`);
+      await editMessageText(env, chatId, messageId, `✨ <b>Умный редактор</b> · ${esc(title)}…`);
+      await sendChatAction(env, chatId, "typing");
+      setActiveFlow(userId, { type: "content_edit", draftId: draft.id });
+      const view = await runEditProposal({
+        draft,
+        instruction,
+        displayInstruction: title,
+        forced,
+        userId,
+        env
+      });
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
       return;
     }
 
@@ -1308,18 +1585,9 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     setActiveFlow(userId, { type: "content_edit", draftId });
-    await answerCallbackQuery(env, queryId, "Изменение текста");
-    await editMessageText(
-      env,
-      chatId,
-      messageId,
-      [
-        renderHeader("✏️ Редактировать текст", "Content Studio"),
-        "1️⃣ <b>Правка через AI:</b> напиши, что поменять (например: <i>«сделай короче, усиль акцент на дарк-звук»</i>).",
-        "2️⃣ <b>Свой готовый текст:</b> начни сообщение со знака <code>=</code> и вставь полный текст поста."
-      ].join("\n"),
-      { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
-    );
+    await answerCallbackQuery(env, queryId, "Умный редактор");
+    const view = buildEditorHomeView(draft);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
 
@@ -1888,7 +2156,8 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
     const lost = compareFacts(draft.text || "", manualText);
     const updated = saveDraft({
       ...draft,
-      prevText: draft.text,
+      history: pushDraftHistory(draft, { instruction: "Ручная правка (=)", mode: "manual" }),
+      pendingEdit: null,
       text: manualText,
       status: "draft",
       pendingConfirmChannelKey: null,
@@ -1904,31 +2173,26 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
 
   const rl = checkRateLimit(userId, "ai");
   if (!rl.allowed) {
+    setActiveFlow(userId, { type: "content_edit", draftId: draft.id });
     await sendMessageFn(env, chatId, `⏳ Подожди ${rl.retryAfterSec} сек.`);
     return;
   }
 
-  const waitMsg = await sendMessageFn(env, chatId, "✏️ <b>Content Studio</b> · Вношу правки в публикацию…");
+  // Smart inline editor: PATCH the current draft, never regenerate from the source link.
+  const instruction =
+    flow?.append && draft.pendingEdit ? `${draft.pendingEdit.instruction}\n${text}` : text;
+  const waitMsg = await sendMessageFn(env, chatId, "✏️ <b>Умный редактор</b> · Анализирую инструкцию и ищу, что поправить…");
   await sendChatAction(env, chatId, "typing");
 
-  const generated = await generateStructuredPost({
-    formatKey: draft.templateKey,
-    brief: `Текущий текст поста:\n${draft.text}\n\nИсходные данные:\n${draft.brief}`,
-    primaryUrl: draft.primaryUrl || "",
-    extraInstruction: text,
-    env,
-    userId
+  const view = await runEditProposal({
+    draft,
+    instruction,
+    displayInstruction: instruction,
+    forced: {},
+    userId,
+    env
   });
-
-  const updated = saveDraft({
-    ...draft,
-    headlines: generated.headlines.length ? generated.headlines : draft.headlines,
-    text: generated.postHtml,
-    status: "draft",
-    pendingConfirmChannelKey: null,
-    pendingConfirmChatId: null
-  });
-  const view = await buildDraftPreviewScreen(updated, userId, env);
+  setActiveFlow(userId, { type: "content_edit", draftId: draft.id });
   await editMessageText(env, chatId, waitMsg?.result?.message_id, view.text, {
     replyMarkup: view.replyMarkup
   });

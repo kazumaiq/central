@@ -10,8 +10,7 @@
  * Pure Workers-compatible code (no Node-only globals).
  */
 
-import { generateReply } from "../ai/gemini.js";
-import { CXRNER_BRAND_VOICE_PROFILE, buildBrandVoiceSystemPrompt } from "../ai/brand-voice.js";
+import { CXRNER_BRAND_VOICE_PROFILE } from "../ai/brand-voice.js";
 import { validateHttpUrl } from "./link-parser.js";
 
 export const TELEGRAM_TEXT_LIMIT = 4096;
@@ -353,26 +352,32 @@ export const STYLE_PRESETS = {
 export const EDIT_MODES = {
   fmt: {
     title: "Улучшить оформление",
+    edit: "style",
     prompt:
       "Улучши ТОЛЬКО оформление: расставь иерархию (жирный заголовок, подзаголовки, короткие абзацы), аккуратные маркеры, 1 уместный эмодзи в заголовке и не более 1 перед важными пунктами, курсив для коротких акцентов, <code> только для технических данных. Формулировки меняй минимально."
   },
   live: {
     title: "Сделать текст живее",
+    edit: "style",
     prompt:
       "Перепиши текст живее и современнее: убери канцелярит и шаблонные фразы, сократи повторы, добавь ритм. Структуру и факты сохрани."
   },
   hl: {
     title: "Усилить заголовок",
+    edit: "local",
+    scope: "headline",
     prompt:
       "Усиль ТОЛЬКО заголовок (первую строку): точнее, ярче, без кликбейта и выдумок, формат «Артист — Название» сохраняй, если он есть. Остальной текст верни без изменений, символ в символ."
   },
   short: {
     title: "Сократить",
+    edit: "style",
     prompt:
       "Сократи пост примерно на треть: убери повторы и воду, сохрани заголовок, ключевые факты, даты, цифры и ВСЕ ссылки. Структуру упрости."
   },
   more: {
     title: "Добавить подробностей",
+    edit: "style",
     prompt:
       "Добавь подробностей ТОЛЬКО из источника фактов (исходные данные ниже): раскрой звук, контекст, условия. Если фактов нет — не добавляй ничего нового, лишь аккуратнее раскрой уже сказанное. Не выдумывай цифры, имена и достижения."
   }
@@ -385,6 +390,7 @@ function resolveMode(modeKey = "") {
     if (style) {
       return {
         key: modeKey,
+        edit: "style",
         title: `Стиль: ${style.title}`,
         prompt: `Измени подачу в стиле «${style.title}»: ${style.prompt} Факты, ссылки, цифры и @упоминания сохрани без изменений.`
       };
@@ -393,122 +399,14 @@ function resolveMode(modeKey = "") {
   return null;
 }
 
+export function resolveEditMode(modeKey = "") {
+  return resolveMode(modeKey);
+}
+
 export function isValidEditMode(modeKey = "") {
   return Boolean(resolveMode(modeKey));
 }
 
 export function getEditModeTitle(modeKey = "") {
   return resolveMode(modeKey)?.title || "Редактирование";
-}
-
-function stripAiEnvelope(reply = "") {
-  let t = String(reply || "").trim();
-  const m = t.match(/===POST===([\s\S]*)$/i);
-  if (m) t = m[1];
-  return t.replace(/^===+\w*===+\s*/gm, "").trim();
-}
-
-/** Re-appends links/mentions lost in a rewrite. */
-function repairLostFacts(html, missingLinks, missingMentions) {
-  let out = html;
-  if (missingLinks.length) {
-    const block = missingLinks.map((u) => `🔗 <a href="${u.replace(/&/g, "&amp;")}">Слушать / открыть</a>`).join("\n");
-    out = `${out}\n\n${block}`;
-  }
-  if (missingMentions.length) {
-    out = `${out}\n\n${missingMentions.join(" ")}`;
-  }
-  return sanitizeTelegramHtml(out);
-}
-
-/**
- * Rewrites a draft post according to the selected mode.
- * Never throws: returns { ok:false, reason } and leaves the caller to keep the original.
- *
- * @returns {Promise<{ok:true, html:string, notes:string[], usedAi:boolean}|{ok:false, reason:string}>}
- */
-export async function rewritePost({ draft, modeKey, env, userId, hasMedia = false }) {
-  const mode = resolveMode(modeKey);
-  if (!mode) return { ok: false, reason: "Неизвестный режим редактирования." };
-
-  const original = sanitizeTelegramHtml(draft.text || "");
-  if (!original) return { ok: false, reason: "В черновике нет текста." };
-
-  const limit = hasMedia ? TELEGRAM_CAPTION_LIMIT : TELEGRAM_TEXT_LIMIT;
-  const layout = layoutHintFor(draft.templateKey);
-  const prompt = [
-    `Задача редактуры: ${mode.prompt}`,
-    layout ? `Рекомендуемая структура для этого типа поста:\n${layout}` : "",
-    `Лимит: не более ${limit} видимых символов (с учётом разметки Telegram).`,
-    draft.brief ? `Источник фактов (единственная правда):\n${String(draft.brief).slice(0, 1500)}` : "",
-    `Текущий пост (Telegram HTML):\n${original}`,
-    "",
-    "Верни ТОЛЬКО готовый текст поста в Telegram HTML, без пояснений, без markdown, без блоков кода."
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-
-  let aiHtml = "";
-  let usedAi = true;
-  try {
-    const reply = await generateReply(prompt, env, {
-      userId,
-      systemInstructionOverride: buildBrandVoiceSystemPrompt(
-        `Ты редактор Telegram-канала. ${EDITORIAL_RULES}`
-      ),
-      temperature: mode.key === "hl" || mode.key === "fmt" ? 0.5 : 0.7,
-      maxOutputTokens: 1400,
-      skipHistory: true,
-      isInternalTask: true
-    });
-    // generateReply reports provider failures as "⚠️ ..." strings instead of throwing
-    aiHtml = String(reply || "").trim().startsWith("⚠️") ? "" : sanitizeTelegramHtml(stripAiEnvelope(reply));
-  } catch {
-    aiHtml = "";
-  }
-
-  // Formatting mode degrades gracefully to deterministic formatting without AI.
-  if (!aiHtml) {
-    if (mode.key === "fmt") {
-      usedAi = false;
-      aiHtml = autoFormatPost(original);
-    } else {
-      return { ok: false, reason: "AI сейчас недоступен — текст не изменён." };
-    }
-  }
-
-  const notes = [];
-  let candidate = aiHtml;
-
-  // Headline mode: body must stay byte-identical, only the first line may change.
-  if (mode.key === "hl") {
-    const newFirst = candidate.split("\n")[0].trim();
-    const rest = original.split("\n").slice(1).join("\n");
-    const first = /^\s*<b>/.test(newFirst) || /<b>/.test(newFirst) ? newFirst : `<b>${newFirst}</b>`;
-    candidate = sanitizeTelegramHtml(`${first}\n${rest}`);
-  }
-
-  const facts = compareFacts(original, candidate, [draft.brief || ""]);
-  if (facts.inventedNumbers.length) {
-    return {
-      ok: false,
-      reason: `AI добавил непроверенные цифры (${facts.inventedNumbers.slice(0, 4).join(", ")}) — правка отклонена, текст не изменён.`
-    };
-  }
-  if (facts.missingLinks.length || facts.missingMentions.length) {
-    candidate = repairLostFacts(candidate, facts.missingLinks, facts.missingMentions);
-    notes.push("Потерянные ссылки/упоминания восстановлены автоматически.");
-  }
-
-  let verdict = validatePostHtml(candidate, { hasMedia });
-  if (!verdict.ok) {
-    // Last resort: deterministic cleanup
-    candidate = autoFormatPost(candidate);
-    verdict = validatePostHtml(candidate, { hasMedia });
-  }
-  if (!verdict.ok) {
-    return { ok: false, reason: `Результат не прошёл проверку: ${verdict.errors[0]}` };
-  }
-  if (candidate === original) notes.push("Текст уже в хорошей форме — изменений нет.");
-  return { ok: true, html: candidate, notes, usedAi };
 }
