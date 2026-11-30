@@ -1,5 +1,5 @@
 import { registerLabelContextBuilder } from "../ai/context.js";
-import { checkProjectConfigured, selectRows } from "../db/supabase.js";
+import { checkProjectConfigured, createDataGateway } from "../db/supabase.js";
 import { sanitizeForPrompt, wrapUntrustedData } from "../security/access.js";
 import { clearActiveFlow, navigateTo, recordEvent, setActiveFlow } from "../state/store.js";
 import { answerCallbackQuery, editMessageText } from "../telegram/api.js";
@@ -73,12 +73,7 @@ function normalizeFormRow(row = {}) {
 }
 
 async function safeSelect(env, table, query = {}) {
-  try {
-    const rows = await selectRows(env, "cxrner", table, query, 5500);
-    return Array.isArray(rows) ? rows : [];
-  } catch {
-    return null;
-  }
+  return createDataGateway(env).cxrner.safeSelect(table, query, 5500);
 }
 
 export async function fetchLabelArtists(env = {}) {

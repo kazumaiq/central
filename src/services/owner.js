@@ -3,7 +3,12 @@ import {
   listAvailableGeminiModels,
   testGeminiPing
 } from "../ai/diagnostics.js";
-import { checkProjectConfigured, insertRow, pingDatabase } from "../db/supabase.js";
+import {
+  checkProjectConfigured,
+  createDataGateway,
+  insertRow,
+  pingDatabase
+} from "../db/supabase.js";
 import { isOwner } from "../security/access.js";
 import {
   clearActiveFlow,
@@ -177,15 +182,28 @@ export async function buildModelPickerView(userId, env = {}) {
 export async function buildDatabaseManagementView(userId, env = {}, liveReport = null) {
   assertOwner(userId, env);
   const sys = getSystemState();
-  const cxConfigured = await checkProjectConfigured(env, "cxrner");
-  const pwConfigured = await checkProjectConfigured(env, "personal");
+  const gateway = createDataGateway(env, { userId });
+  const cxConfigured = gateway.cxrner.isConfigured();
+  const pwConfigured = gateway.personal.isConfigured();
+  const hasCollision = gateway.personal.hasCollision();
+  const cxWrites = gateway.cxrner.client.writesApproved;
+  const pwWrites = gateway.personal.isWritesApproved();
 
   const lines = [
-    renderHeader("Database Management", "Изолированные адаптеры CXRNER DB и Personal DB"),
+    renderHeader("Database Management", "Независимые изолированные адаптеры CXRNER DB и Personal DB"),
     renderCard([
       renderKeyValues([
-        ["CXRNER DB", cxConfigured ? "🟢 Настроена (Service Role)" : "⚪ Не настроена"],
-        ["Personal DB", pwConfigured ? "🟢 Настроена (Service Role)" : "⚪ Не настроена"],
+        ["CXRNER DB", cxConfigured ? `🟢 Подключена (${cxWrites ? "R/W" : "Read-Only Audit"})` : "⚪ Не настроена"],
+        [
+          "Personal DB",
+          hasCollision
+            ? "🔴 Ошибка изоляции (URL совпадает с CXRNER DB!)"
+            : pwConfigured
+              ? `🟢 Подключена (${pwWrites ? "R/W" : "Read-Only Audit"})`
+              : "⚪ Не настроена"
+        ],
+        ["Физическая изоляция", hasCollision ? "🔴 Нарушена" : "🟢 Строго разделены"],
+        ["Режим записи", !cxWrites && !pwWrites ? "🔒 Заблокирован (Этап 1: Аудит)" : "🟡 Частично разрешён"],
         ["Последняя синхронизация", esc(formatTimestamp(sys.metrics.lastDbSyncAt))],
         ["Операций чтения / записи", `${sys.metrics.dbReads} / ${sys.metrics.dbWrites}`]
       ])
@@ -199,8 +217,8 @@ export async function buildDatabaseManagementView(userId, env = {}, liveReport =
   return {
     text: lines.join("\n"),
     replyMarkup: inlineKeyboard([
-      [btn("🔍 Проверка чтения и таблиц", "own:db:read"), btn("✍️ Проверка записи", "own:cfm:dbwrite")],
-      [btn("🎵 Открыть CXRNER DB", "cx:home"), btn("👤 Personal Workspace", "pw:home")],
+      [btn("🔍 Инспекция таблиц (Read-Only)", "own:db:read"), btn("🔒 Статус блокировки записи", "own:cfm:dbwrite")],
+      [btn("🎧 Артисты и релизы", "cx:home"), btn("👤 Personal Workspace", "pw:home")],
       navRow("own:home")
     ])
   };
