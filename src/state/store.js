@@ -5,7 +5,9 @@ const MAX_HISTORY_CHARS = 8000;
 const MAX_ERRORS = 15;
 const MAX_EVENTS = 30;
 const MAX_USERS = 200;
-const MAX_DRAFTS = 40;
+const MAX_DRAFTS = 50;
+const MAX_GENERATIONS = 40;
+const MAX_PUBLISHED = 50;
 
 const state = {
   startedAt: new Date().toISOString(),
@@ -23,20 +25,31 @@ const state = {
     lastDbSyncAt: null
   },
   settings: {
+    aiProvider: "gemini", // "gemini" (primary) | "openrouter"
     activeModel: null, // falls back to env.GEMINI_MODEL
     fallbackModel: null, // falls back to env.GEMINI_FALLBACK_MODEL
-    temperature: 0.65,
+    openRouterModel: null, // falls back to env.OPENROUTER_MODEL
+    temperature: 0.68,
     enableDbContext: true,
     enableHistory: true,
     customContextNote: "",
-    channelId: "", // fallback to env.TELEGRAM_CHANNEL_ID
-    guestMode: "info" // "info" (branded card + FAQ) | "strict" (closed message)
+    channelId: "", // falls back to env.TELEGRAM_CHANNEL_ID || "@cxrnermusic"
+    guestMode: "info"
   },
   recentErrors: [],
   recentEvents: [],
   users: new Map(),
   sessions: new Map(),
   drafts: new Map(),
+  generationHistory: [],
+  publishedHistory: [],
+  linkMetadataCache: new Map(),
+  channelSnapshots: [],
+  calendarState: {
+    startDate: null,
+    completedDays: new Set(),
+    customTexts: new Map()
+  },
   personalFallbackItems: []
 };
 
@@ -46,13 +59,15 @@ export function getSystemState() {
 
 export function getSettings(env = {}) {
   return {
+    aiProvider: state.settings.aiProvider || env.AI_PROVIDER || "gemini",
     activeModel: state.settings.activeModel || env.GEMINI_MODEL || "gemini-3.8-flash",
     fallbackModel: state.settings.fallbackModel || env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite",
+    openRouterModel: state.settings.openRouterModel || env.OPENROUTER_MODEL || "google/gemini-2.5-flash",
     temperature: state.settings.temperature,
     enableDbContext: state.settings.enableDbContext,
     enableHistory: state.settings.enableHistory,
     customContextNote: state.settings.customContextNote,
-    channelId: state.settings.channelId || env.TELEGRAM_CHANNEL_ID || "",
+    channelId: state.settings.channelId || env.TELEGRAM_CHANNEL_ID || "@cxrnermusic",
     guestMode: state.settings.guestMode
   };
 }
@@ -92,10 +107,11 @@ export function getSession(userId) {
       userId: key,
       screen: "home",
       navStack: [],
-      activeFlow: null, // { type, meta, updatedAt }
+      activeFlow: null,
       chatHistory: [],
       lastPrompt: "",
       activeDraftId: null,
+      fridayDropBasket: [], // Multi-link collector for Friday Drop
       updatedAt: Date.now()
     };
     state.sessions.set(key, session);
@@ -138,7 +154,6 @@ export function setActiveFlow(userId, flow) {
 export function getActiveFlow(userId) {
   const session = getSession(userId);
   if (!session.activeFlow) return null;
-  // Expire stale input flows after 30 minutes so users never get stuck
   if (Date.now() - (session.activeFlow.updatedAt || 0) > 30 * 60_000) {
     session.activeFlow = null;
     return null;
@@ -193,7 +208,7 @@ export function recordEvent(type, summary, actorId = null) {
 }
 
 export function recordError(source, message, env = {}, meta = {}) {
-  state.metrics.aiErrors += source === "gemini" ? 1 : 0;
+  state.metrics.aiErrors += source === "gemini" || source === "openrouter" ? 1 : 0;
   state.recentErrors.unshift({
     source,
     message: truncate(redactSecrets(message, env), 220),
@@ -252,6 +267,60 @@ export function listDraftsForUser(userId) {
     .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
 }
 
+export function recordGeneration(entry) {
+  state.generationHistory.unshift({
+    ...entry,
+    at: new Date().toISOString()
+  });
+  if (state.generationHistory.length > MAX_GENERATIONS) {
+    state.generationHistory.length = MAX_GENERATIONS;
+  }
+}
+
+export function recordPublishedPost(entry) {
+  state.publishedHistory.unshift({
+    ...entry,
+    publishedAt: new Date().toISOString()
+  });
+  if (state.publishedHistory.length > MAX_PUBLISHED) {
+    state.publishedHistory.length = MAX_PUBLISHED;
+  }
+}
+
+export function listPublishedPosts() {
+  return state.publishedHistory;
+}
+
+export function cacheLinkMetadata(url, meta) {
+  state.linkMetadataCache.set(url, { ...meta, cachedAt: Date.now() });
+  if (state.linkMetadataCache.size > 120) {
+    const oldest = state.linkMetadataCache.keys().next().value;
+    if (oldest) state.linkMetadataCache.delete(oldest);
+  }
+}
+
+export function getCachedLinkMetadata(url) {
+  const item = state.linkMetadataCache.get(url);
+  if (!item) return null;
+  if (Date.now() - item.cachedAt > 6 * 3600_000) {
+    state.linkMetadataCache.delete(url);
+    return null;
+  }
+  return item;
+}
+
+export function recordChannelSnapshot(snapshot) {
+  if (!snapshot || typeof snapshot.subscribers !== "number") return;
+  const last = state.channelSnapshots[0];
+  // Deduplicate snapshots within the same hour
+  if (last && Date.now() - new Date(last.at).getTime() < 3600_000) {
+    state.channelSnapshots[0] = { ...snapshot, at: last.at };
+    return;
+  }
+  state.channelSnapshots.unshift({ ...snapshot, at: new Date().toISOString() });
+  if (state.channelSnapshots.length > 60) state.channelSnapshots.length = 60;
+}
+
 export function resetStoreForTests() {
   state.webhookSyncedOrigins.clear();
   state.metrics = {
@@ -267,9 +336,11 @@ export function resetStoreForTests() {
     lastDbSyncAt: null
   };
   state.settings = {
+    aiProvider: "gemini",
     activeModel: null,
     fallbackModel: null,
-    temperature: 0.65,
+    openRouterModel: null,
+    temperature: 0.68,
     enableDbContext: true,
     enableHistory: true,
     customContextNote: "",
@@ -281,5 +352,14 @@ export function resetStoreForTests() {
   state.users.clear();
   state.sessions.clear();
   state.drafts.clear();
+  state.generationHistory = [];
+  state.publishedHistory = [];
+  state.linkMetadataCache.clear();
+  state.channelSnapshots = [];
+  state.calendarState = {
+    startDate: null,
+    completedDays: new Set(),
+    customTexts: new Map()
+  };
   state.personalFallbackItems = [];
 }

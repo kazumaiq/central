@@ -6,6 +6,7 @@ import { answerCallbackQuery, editMessageText } from "../telegram/api.js";
 import { btn, cxrnerHubKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { esc, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
 import { formatNumber, truncate } from "../utils/format.js";
+import { FALLBACK_ARTISTS, FALLBACK_RELEASES } from "./catalog-fallback.js";
 
 const PAGE_SIZE = 6;
 
@@ -82,7 +83,7 @@ async function safeSelect(env, table, query = {}) {
 
 export async function fetchLabelArtists(env = {}) {
   if (!(await checkProjectConfigured(env, "cxrner"))) {
-    return { configured: false, artists: [] };
+    return { configured: false, mode: "fallback", artists: FALLBACK_ARTISTS };
   }
 
   const [cfgRows, artistProfiles, tgProfiles] = await Promise.all([
@@ -145,7 +146,7 @@ export async function fetchLabelArtists(env = {}) {
 
 export async function fetchUnifiedReleases(env = {}) {
   if (!(await checkProjectConfigured(env, "cxrner"))) {
-    return { configured: false, items: [] };
+    return { configured: false, mode: "fallback", items: FALLBACK_RELEASES };
   }
 
   const [formsRows, publicRows, cfgRows] = await Promise.all([
@@ -380,24 +381,32 @@ registerLabelContextBuilder(async (query, env) => {
 
 export async function buildCxrnerHomeView(env = {}) {
   const configured = await checkProjectConfigured(env, "cxrner");
-  let summaryBlock = "⚪ <b>CXRNER DB не подключена.</b>\nДобавь <code>CXRNER_SUPABASE_URL</code> и <code>CXRNER_SUPABASE_SERVICE_ROLE_KEY</code> в Cloudflare Secrets.";
+  let summaryBlock;
 
   if (configured) {
     const stats = await fetchLabelStatsSummary(env);
     summaryBlock = renderKeyValues([
+      ["Источник", "🟢 Supabase CXRNER DB"],
       ["Артистов в базе", String(stats.artistsCount)],
       ["Релизов (одобрено / всего)", `${stats.approvedCount} / ${stats.totalItems}`],
       ["С присвоенным UPC", String(stats.withUpcCount)],
       ["В очереди модерации", String(stats.pendingCount)],
       ["Модель роялти", "70% Артист / 30% Лейбл"]
     ]);
+  } else {
+    summaryBlock = renderKeyValues([
+      ["Источник", "🟡 Временный каталог-адаптер (Supabase ещё не подключён)"],
+      ["Резидентов в каталоге", String(FALLBACK_ARTISTS.length)],
+      ["Релизов в каталоге", String(FALLBACK_RELEASES.length)],
+      ["Модель роялти", "70% Артист / 30% Лейбл"]
+    ]);
   }
 
   return {
     text: [
-      renderHeader("CXRNER MUSIC", "База лейбла, дистрибуции, модерации и роялти"),
+      renderHeader("Артисты и релизы", "Каталог CXRNER MUSIC, дистрибуция и роялти"),
       renderCard([summaryBlock]),
-      "Выбери раздел базы данных:"
+      "Выбери раздел:"
     ].join("\n"),
     replyMarkup: cxrnerHubKeyboard()
   };
@@ -418,17 +427,6 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
     await answerCallbackQuery(env, queryId, "Загружаю артистов…");
     const { configured, artists } = await fetchLabelArtists(env);
 
-    if (!configured) {
-      await editMessageText(
-        env,
-        chatId,
-        messageId,
-        [renderHeader("Артисты", "Ростер CXRNER MUSIC"), "⚪ <b>Нет данных:</b> CXRNER DB не настроена."].join("\n"),
-        { replyMarkup: inlineKeyboard([navRow("cx:home")]) }
-      );
-      return;
-    }
-
     const totalPages = Math.max(1, Math.ceil(artists.length / PAGE_SIZE));
     const slice = artists.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
     const lines =
@@ -437,7 +435,7 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
             (a, i) =>
               `<b>${page * PAGE_SIZE + i + 1}. ${esc(a.name)}</b> ${a.verified ? "☑️" : ""}\n   ▫️ Слушатели: ${esc(a.listeners || "Нет данных")}${a.genres ? ` · ${esc(a.genres)}` : ""}`
           )
-        : ["Нет данных об артистах в подключённых таблицах."];
+        : ["Нет данных об артистах."];
 
     const pagRow = [];
     if (page > 0) pagRow.push(btn("⬅️ Пред.", `cx:art:${page - 1}`));
@@ -448,7 +446,10 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
       chatId,
       messageId,
       [
-        renderHeader("Артисты CXRNER MUSIC", `Всего: ${artists.length} · Стр. ${page + 1}/${totalPages}`),
+        renderHeader(
+          "Артисты CXRNER MUSIC",
+          `${configured ? "Supabase DB" : "Каталог-адаптер"} · Всего: ${artists.length} (Стр. ${page + 1}/${totalPages})`
+        ),
         renderCard(lines)
       ].join("\n"),
       { replyMarkup: inlineKeyboard([pagRow, [btn("🔎 Найти артиста", "cx:search")], navRow("cx:home")]) }
@@ -462,26 +463,15 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
     const { configured, items } = await fetchUnifiedReleases(env);
     const approved = items.filter((r) => r.status === "approved");
 
-    if (!configured) {
-      await editMessageText(
-        env,
-        chatId,
-        messageId,
-        [renderHeader("Релизы", "Каталог CXRNER MUSIC"), "⚪ <b>Нет данных:</b> CXRNER DB не настроена."].join("\n"),
-        { replyMarkup: inlineKeyboard([navRow("cx:home")]) }
-      );
-      return;
-    }
-
     const totalPages = Math.max(1, Math.ceil(approved.length / PAGE_SIZE));
     const slice = approved.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
     const lines =
       slice.length > 0
         ? slice.map(
             (r, i) =>
-              `<b>${page * PAGE_SIZE + i + 1}. ${esc(r.artist)} — ${esc(r.title)}</b>\n   ▫️ UPC: <code>${esc(r.upc || "не указан")}</code> · Жанр: ${esc(r.genre)}`
+              `<b>${page * PAGE_SIZE + i + 1}. ${esc(r.artist)} — ${esc(r.title)}</b>\n   ▫️ Жанр: ${esc(r.genre)}${r.upc ? ` · UPC: <code>${esc(r.upc)}</code>` : ""}`
           )
-        : ["В каталоге одобренных релизов пока нет записей."];
+        : ["В каталоге пока нет записей."];
 
     const pagRow = [];
     if (page > 0) pagRow.push(btn("⬅️ Пред.", `cx:rel:${page - 1}`));
@@ -492,13 +482,16 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
       chatId,
       messageId,
       [
-        renderHeader("Каталог релизов", `Одобрено: ${approved.length} · Стр. ${page + 1}/${totalPages}`),
+        renderHeader(
+          "Каталог релизов",
+          `${configured ? "Supabase DB" : "Каталог-адаптер"} · Одобрено: ${approved.length} (Стр. ${page + 1}/${totalPages})`
+        ),
         renderCard(lines)
       ].join("\n"),
       {
         replyMarkup: inlineKeyboard([
           pagRow,
-          [btn("🔎 Поиск по UPC / Названию", "cx:search"), btn("✍️ Пост к релизу", "cs:new:release")],
+          [btn("🔎 Поиск", "cx:search"), btn("✍️ Пост к релизу", "cs:new:release")],
           navRow("cx:home")
         ])
       }

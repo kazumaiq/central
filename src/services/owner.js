@@ -116,18 +116,19 @@ export async function buildAiManagementView(userId, env = {}, extraBanner = "") 
   assertOwner(userId, env);
   const sys = getSystemState();
   const settings = getSettings(env);
+  const orConfigured = Boolean(env.OPENROUTER_API_KEY);
 
   const lines = [
-    renderHeader("AI Management", "Управление Gemini, моделями и инструкциями"),
+    renderHeader("AI Management", "Управление Gemini / OpenRouter и инструкциями"),
     ...(extraBanner ? [extraBanner, ""] : []),
     renderCard([
       renderKeyValues([
-        ["Основная модель", `<code>${esc(settings.activeModel)}</code>`],
+        ["Активный провайдер", settings.aiProvider === "openrouter" ? "🟣 OpenRouter" : "🟢 Google Gemini (Primary)"],
+        ["Основная модель Gemini", `<code>${esc(settings.activeModel)}</code>`],
         ["Резервная модель", `<code>${esc(settings.fallbackModel)}</code>`],
+        ["OpenRouter резерв", orConfigured ? `🟢 <code>${esc(settings.openRouterModel)}</code>` : "⚪ Ключ не задан"],
         ["Температура", String(settings.temperature)],
         ["Память диалога", settings.enableHistory ? "🟢 Вкл (до 12 реплик)" : "⚪ Выкл"],
-        ["Контекст БД", settings.enableDbContext ? "🟢 Выборочный" : "⚪ Выкл"],
-        ["Доп. контекст владельца", settings.customContextNote ? `🟢 Задан (${settings.customContextNote.length} симв.)` : "⚪ По умолчанию"],
         ["Последняя задержка", esc(formatLatency(sys.metrics.lastAiLatencyMs))]
       ])
     ])
@@ -136,9 +137,10 @@ export async function buildAiManagementView(userId, env = {}, extraBanner = "") 
   return {
     text: lines.join("\n"),
     replyMarkup: inlineKeyboard([
-      [btn("🎛 Выбор модели", "own:ai:models"), btn("⚡ Тест Gemini и задержки", "own:ai:ping")],
-      [btn("📜 Системная инструкция", "own:ai:sysprompt"), btn("✏️ Настроить контекст", "own:ai:ctx")],
-      [btn("⚠️ История ошибок AI", "own:ai:errors"), btn("⚙️ Настройки AI", "set:home")],
+      [btn("🎛 Выбор модели", "own:ai:models"), btn("⚡ Тест задержки", "own:ai:ping")],
+      [btn("🔀 Провайдер: Gemini / OpenRouter", "own:ai:prov")],
+      [btn("📜 Системная инструкция", "own:ai:sysprompt"), btn("✏️ Контекст", "own:ai:ctx")],
+      [btn("⚠️ История ошибок", "own:ai:errors"), btn("⚙️ Настройки", "set:home")],
       navRow("own:home")
     ])
   };
@@ -281,12 +283,31 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     return;
   }
 
-  // AI Management
   if (data === "own:ai") {
     clearActiveFlow(userId);
     navigateTo(userId, "own:ai");
     const view = await buildAiManagementView(userId, env);
     await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:ai:prov") {
+    const current = getSettings(env).aiProvider;
+    if (current === "gemini" && !env.OPENROUTER_API_KEY) {
+      await answerCallbackQuery(
+        env,
+        queryId,
+        "Добавь OPENROUTER_API_KEY в Cloudflare Secrets для включения OpenRouter",
+        true
+      );
+      return;
+    }
+    const next = current === "gemini" ? "openrouter" : "gemini";
+    updateSettings({ aiProvider: next });
+    recordEvent("owner_ai_provider", `Switched provider to ${next}`, userId);
+    await answerCallbackQuery(env, queryId, `Провайдер: ${next}`);
+    const view = await buildAiManagementView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
