@@ -1,0 +1,7 @@
+name = "cxrner-central"
+main = "src/index.js"
+compatibility_date = "2026-11-30"
+
+[vars]
+GEMINI_MODEL = "gemini-3.8-flash"
+APP_ENV = "production"
