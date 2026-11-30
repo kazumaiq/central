@@ -104,7 +104,7 @@ function parseViewsCount(raw = "") {
  * Fetches real-time public metrics directly from https://t.me/s/cxrnermusic
  * without requiring admin userbot credentials or paid third-party services.
  */
-export async function fetchLiveChannelSnapshot(env = {}, channelHandle = "cxrnermusic") {
+export async function fetchLiveChannelSnapshot(env = {}, channelHandle = "cxrnermusic", options = {}) {
   const handle = String(channelHandle || "cxrnermusic").replace(/^@/, "").trim() || "cxrnermusic";
   const fetchImpl = env.__channelFetch || fetch;
 
@@ -124,6 +124,9 @@ export async function fetchLiveChannelSnapshot(env = {}, channelHandle = "cxrner
       /<span class="counter_value">([^<]+)<\/span>\s*<span class="counter_type">subscribers?<\/span>/i
     );
     const subscribers = subMatch ? parseViewsCount(subMatch[1]) : null;
+    const titleHtml =
+      html.match(/<div class="tgme_channel_info_header_title"[^>]*>([\s\S]*?)<\/div>/)?.[1] || "";
+    const title = decodeHtmlText(titleHtml) || `@${handle}`;
     const descHtml =
       html.match(/<div class="tgme_channel_info_description"[^>]*>([\s\S]*?)<\/div>/)?.[1] || "";
     const description = decodeHtmlText(descHtml);
@@ -169,6 +172,7 @@ export async function fetchLiveChannelSnapshot(env = {}, channelHandle = "cxrner
     const snapshot = {
       ok: true,
       live: true,
+      title,
       handle: `@${handle}`,
       subscribers: subscribers ?? HISTORICAL_AUDIT_BASELINE.subscribersBaseline,
       description,
@@ -179,7 +183,7 @@ export async function fetchLiveChannelSnapshot(env = {}, channelHandle = "cxrner
       recentPosts: recentPosts.slice(-8).reverse()
     };
 
-    recordChannelSnapshot(snapshot);
+    if (!options.skipStore) recordChannelSnapshot(snapshot);
     return snapshot;
   } catch (err) {
     return {

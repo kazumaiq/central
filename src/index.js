@@ -13,7 +13,7 @@ const setupPage = () => new Response(`<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CXRNER CENTRAL · Setup</title>
+<title>NODERA · Setup</title>
 <style>
 body{margin:0;padding:24px;background:radial-gradient(circle at top,#24123d 0%,#0b0812 65%);color:#f7f2ff;font:16px system-ui,-apple-system,sans-serif;display:grid;place-items:center;min-height:100vh}
 main{width:min(100%,460px);box-sizing:border-box;padding:28px;border:1px solid #4c2f78;border-radius:22px;background:rgba(20,14,32,0.94);box-shadow:0 24px 60px rgba(0,0,0,0.55)}
@@ -27,8 +27,8 @@ button{background:linear-gradient(135deg,#7c3aed,#2563eb);color:white;border:0;f
 small{color:#9f8fb0}
 </style></head>
 <body><main>
-<span class="badge">CXRNER CENTRAL 2.0</span>
-<h1>CXRNER CENTRAL</h1>
+<span class="badge">NODERA 1.0</span>
+<h1>NODERA</h1>
 <p>Защищённая регистрация Telegram Webhook (message + callback_query) для Cloudflare Worker.</p>
 <form id="setup">
 <label for="secret">Setup Secret</label>
@@ -62,7 +62,7 @@ export default {
     if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/")) {
       return json({
         ok: true,
-        service: "cxrner-central",
+        service: "nodera",
         version: "2.0.0",
         environment: env.APP_ENV || "development"
       });

@@ -98,17 +98,20 @@ export async function buildLayeredContext(query, env = {}, options = {}) {
   const blocks = [];
 
   // Layer A: User role & owner custom operational note
+  const isCxrnerTeam = isOwner(userId, env) || isAdmin(userId, env);
   const roleLabel = isOwner(userId, env)
-    ? "Владелец и CEO CXRNER MUSIC (@kazumaiq)"
+    ? "Владелец платформы NODERA и CEO CXRNER MUSIC (@kazumaiq)"
     : isAdmin(userId, env)
       ? "Администратор команды CXRNER MUSIC"
-      : "Пользователь AI-сервиса CXRNER CENTRAL";
+      : "Пользователь AI-платформы NODERA";
   const userMetaLines = [`Роль собеседника: ${roleLabel}.`];
   if (settings.customContextNote) {
     userMetaLines.push(`Актуальный фокус владельца: ${sanitizeForPrompt(settings.customContextNote, 800)}`);
   }
   blocks.push(`[КОНТЕКСТ ПОЛЬЗОВАТЕЛЯ]\n${userMetaLines.join("\n")}`);
-  blocks.push(`[БАЗА ЗНАНИЙ CXRNER MUSIC]\n${buildLabelKnowledgeBlock()}`);
+  if (isCxrnerTeam) {
+    blocks.push(`[БАЗА ЗНАНИЙ CXRNER MUSIC]\n${buildLabelKnowledgeBlock()}`);
+  }
 
   // Layer B: Selective CXRNER Label DB context
   if (!options.skipDbContext && isAdmin(userId, env) && settings.enableDbContext && intents.needsLabelDb) {

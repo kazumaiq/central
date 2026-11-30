@@ -26,7 +26,7 @@ test("Phase 1: Health endpoint & webhook secret protection", async () => {
   assert.equal(healthRes.status, 200);
   const body = await healthRes.json();
   assert.equal(body.ok, true);
-  assert.equal(body.service, "cxrner-central");
+  assert.equal(body.service, "nodera");
 
   // Unauthorized webhook call without secret header
   const unauthRes = await worker.fetch(

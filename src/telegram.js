@@ -58,7 +58,7 @@ import {
 import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
 import { handleWorkspaceCallback, handleWorkspaceTextFlow } from "./services/nodera-ui.js";
-import { handleOnboardingCallback, handleOnboardingSetupFlow } from "./services/onboarding.js";
+import { handleOnboardingAuditFlow, handleOnboardingCallback, handleOnboardingSetupFlow } from "./services/onboarding.js";
 import {
   handleGrowthCallback,
   handleGrowthCustomFlow
@@ -167,6 +167,9 @@ registerFlowHandler("ws_mem_add", (ctx) =>
 registerFlowHandler("ws_channel_add", (ctx) =>
   handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
+registerFlowHandler("onboarding_audit", (ctx) =>
+  handleOnboardingAuditFlow({ ...ctx, sendMessageFn: sendMessage })
+);
 registerFlowHandler("onboarding_setup", (ctx) =>
   handleOnboardingSetupFlow({ ...ctx, sendMessageFn: sendMessage })
 );
@@ -220,6 +223,11 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   ) {
     const fn = activeFlow.type === "owner_channel_setid" ? handleOwnerChannelSetIdFlow : handleOwnerChannelAddFlow;
     await fn({ userId, chatId, text: "", forwardedChat, flow: activeFlow, env, sendMessageFn: sendMessage });
+    return;
+  }
+
+  if (activeFlow?.type === "onboarding_audit" && forwardedChat?.id) {
+    await handleOnboardingAuditFlow({ userId, chatId, text: "", forwardedChat, env, sendMessageFn: sendMessage });
     return;
   }
 

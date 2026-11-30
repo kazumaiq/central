@@ -130,3 +130,101 @@ test("NODERA Phase 8: idempotent non-destructive migration of cxrner_personal D1
     noderaD1.close?.();
   }
 });
+
+
+test("NODERA Rebrand & Instant Channel Audit: zero CXRNER mentions for customers, live channel scan -> AI audit -> 1-click pilot + sample post", async () => {
+  const { d1 } = createMigratedLocalD1("migrations_nodera");
+  try {
+    const calls = [];
+    const env = {
+      NODERA_DB: d1,
+      NODERA_MULTI_TENANT_ENABLED: "true",
+      OWNER_TELEGRAM_ID: OWNER_ID,
+      ADMIN_TELEGRAM_IDS: OWNER_ID,
+      TELEGRAM_BOT_TOKEN: "123:TEST",
+      GEMINI_API_KEY: "test_key",
+      __channelFetch: async () =>
+        new Response(
+          `<html>
+            <div class="tgme_channel_info_header_title"><span>Design Daily</span></div>
+            <div class="tgme_channel_info_description">Ежедневные разборы UI/UX и типографики</div>
+            <span class="counter_value">4.2K</span><span class="counter_type">subscribers</span>
+            <div class="tgme_widget_message_wrap" data-post="designdaily/101">
+              <div class="tgme_widget_message_text">Как собрать чистую сетку за 5 минут</div>
+              <span class="tgme_widget_message_views">1.8K</span>
+              <span class="tgme_reaction">🔥 45</span>
+            </div>
+          </html>`,
+          { status: 200 }
+        ),
+      __geminiFetch: async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: "<b>✅ Сильные стороны</b>\n• Чёткая ниша UI/UX и живой ER.\n\n<b>⚠️ Точки роста</b>\n• Добавьте регулярные рубрики и CTA."
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        ),
+      __fetch: async (url, opts) => {
+        calls.push({ method: url.split("/").pop(), payload: opts?.body ? JSON.parse(opts.body) : {} });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 202 } }), { status: 200 });
+      }
+    };
+    const visitor = { id: 959595, username: "designer_alex", first_name: "Alex" };
+
+    // 1. /start -> 100% NODERA (zero CXRNER!) + green "Бесплатный аудит моего канала" button first
+    await handleTelegramUpdate({ message: { chat: { id: 959595 }, from: visitor, text: "/start" } }, env);
+    const welcome = calls.find((c) => c.method === "sendMessage").payload;
+    assert.ok(welcome.text.includes("NODERA"));
+    assert.ok(!welcome.text.includes("CXRNER"), "Customer welcome must NOT mention CXRNER");
+    assert.equal(welcome.reply_markup.inline_keyboard[0][0].callback_data, "onb:audit");
+    assert.equal(welcome.reply_markup.inline_keyboard[0][0].style, "success");
+
+    // 2. Click "Бесплатный аудит моего канала" and send @designdaily
+    resetSecurityStateForTests();
+    await handleTelegramUpdate(
+      { callback_query: { id: "aud1", from: visitor, message: { message_id: 202, chat: { id: 959595 } }, data: "onb:audit" } },
+      env
+    );
+    calls.length = 0;
+    await handleTelegramUpdate({ message: { chat: { id: 959595 }, from: visitor, text: "@designdaily" } }, env);
+
+    const auditEdit = calls.filter((c) => c.method === "editMessageText").pop().payload;
+    assert.ok(auditEdit.text.includes("Design Daily"));
+    assert.ok(auditEdit.text.includes("@designdaily"));
+    assert.ok(auditEdit.text.includes("4")); // 4.2K subscribers parsed
+    assert.ok(!auditEdit.text.includes("CXRNER"));
+
+    // 3. Click "Написать первый пост для канала" -> generates sample post
+    calls.length = 0;
+    resetSecurityStateForTests();
+    await handleTelegramUpdate(
+      { callback_query: { id: "aud2", from: visitor, message: { message_id: 202, chat: { id: 959595 } }, data: "onb:auditpost" } },
+      env
+    );
+    assert.ok(calls.some((c) => c.method === "sendMessage" && c.payload.text.includes("Готовый пост для @designdaily")));
+
+    // 4. Click "Запустить 3-дневный пилот для канала" -> 1-click workspace + channel + AI memory!
+    resetSecurityStateForTests();
+    await handleTelegramUpdate(
+      { callback_query: { id: "aud3", from: visitor, message: { message_id: 202, chat: { id: 959595 } }, data: "onb:fromaudit" } },
+      env
+    );
+    const ctx = await resolveWorkspaceContext(env, visitor);
+    assert.equal(ctx.workspace.name, "Design Daily");
+    assert.equal(ctx.subscription.status, "TRIAL");
+    assert.equal((await ctx.repo.listChannels())[0].chat_id, "@designdaily");
+    assert.equal((await ctx.repo.listMemories()).length, 1);
+  } finally {
+    d1.close?.();
+  }
+});

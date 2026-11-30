@@ -209,8 +209,9 @@ test("Stage 14: Bot API 9.4 colored buttons (primary/success/danger), custom emo
   assert.equal(pubKb.find((b) => b.callback_data === "cs:del:ask:dr_1").style, "danger");
 
   const guestKb = mainMenuKeyboard({ isOwnerUser: false, isAdminUser: false }).inline_keyboard.flat();
-  assert.equal(guestKb.find((b) => b.callback_data === "ai:home").style, "primary");
-  assert.equal(guestKb.find((b) => b.callback_data === "cs:home").style, "success");
+  assert.equal(guestKb.find((b) => b.callback_data === "onb:audit").style, "success");
+  assert.equal(guestKb.find((b) => b.callback_data === "onb:trial").style, "primary");
+  assert.ok(!guestKb.some((b) => String(b.text || "").includes("CXRNER")), "Guest menu must be 100% NODERA without CXRNER mentions");
 
   // Auto-fallback when Telegram rejects custom emoji (preserves colored styles!)
   const payloads = [];

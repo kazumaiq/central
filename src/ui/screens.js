@@ -3,6 +3,7 @@ import { checkProjectConfigured } from "../db/supabase.js";
 import { isAdmin, isOwner } from "../security/access.js";
 import { fetchLabelArtists, fetchUnifiedReleases } from "../services/cxrner.js";
 import { buildNoderaHomeScreen, isMultiTenantActive } from "../services/nodera-ui.js";
+import { buildNoderaWelcomeView } from "../services/onboarding.js";
 import { listPersonalItems } from "../services/personal.js";
 import { getSession, getSettings } from "../state/store.js";
 import { buildGuideHomeView, consumeSectionHint } from "./hints.js";
@@ -24,37 +25,7 @@ export async function buildHomeScreen(userId, env = {}) {
     if (isMultiTenantActive(env)) {
       return buildNoderaHomeScreen(userId, env);
     }
-    const settings = getSettings(env);
-    if (settings.guestMode === "strict") {
-      return {
-        text: renderScreen({
-          title: "Закрытый доступ",
-          subtitle: "Система управления CXRNER MUSIC",
-          sections: [
-            "🔒 Доступ ограничен командой <b>CXRNER MUSIC</b>.",
-            "Отправить релиз можно через официального бота: @moder_cxrner_bot."
-          ]
-        }),
-        replyMarkup: mainMenuKeyboard({ isOwnerUser: false, isAdminUser: false })
-      };
-    }
-
-    return {
-      text: renderScreen({
-        title: "AI-студия CXRNER",
-        subtitle: "Умный помощник, контент и дизайн в одном боте",
-        sections: [
-          renderCard([
-            "🤖 <b>AI Assistant</b> — задайте любой вопрос прямо в чат",
-            "✍️ <b>Создать пост</b> — отправьте ссылку на трек или тему, и бот оформит публикацию",
-            "🎨 <b>Дизайн-студия</b> — концепции обложек 3000×3000 и готовые промпты",
-            "🎵 <b>CXRNER MUSIC</b> — дистрибуция на 150+ площадок · роялти 70/30"
-          ])
-        ],
-        action: "Просто напишите сообщение, пришлите ссылку или выберите инструмент ниже:"
-      }),
-      replyMarkup: mainMenuKeyboard({ isOwnerUser: false, isAdminUser: false })
-    };
+    return buildNoderaWelcomeView();
   }
 
   const aiReady = Boolean(env.GEMINI_API_KEY || env.OPENROUTER_API_KEY);
@@ -91,8 +62,8 @@ export async function buildHomeScreen(userId, env = {}) {
 
   return {
     text: renderScreen({
-      title: "Главное меню",
-      subtitle: "Центр управления лейблом CXRNER MUSIC",
+      title: "CXRNER MUSIC",
+      subtitle: "Личный центр управления · NODERA Founder",
       sections: [renderCard(statusLines), summaryLine],
       action: "Отправьте ссылку на трек для быстрого поста или выберите раздел:"
     }),

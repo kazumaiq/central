@@ -44,16 +44,13 @@ export function navRow(backTarget = "nav:back", includeHome = true) {
 export function mainMenuKeyboard({ isOwnerUser = false, isAdminUser = false } = {}) {
   if (!isAdminUser && !isOwnerUser) {
     return inlineKeyboard([
+      [btn("🔍 Бесплатный аудит моего канала", "onb:audit", { style: "success", icon: PREMIUM_EMOJI.fire.id })],
       [
-        btn("🤖 AI Assistant", "ai:home", { style: "primary", icon: PREMIUM_EMOJI.brand.id }),
-        btn("✍️ Создать пост", "cs:home", { style: "success", icon: PREMIUM_EMOJI.fire.id })
+        btn("🚀 Начать 3-дневный пилот", "onb:trial", { style: "primary", icon: PREMIUM_EMOJI.brand.id }),
+        btn("💎 NODERA PRO", "onb:pro")
       ],
-      [btn("🎨 Дизайн-студия", "ds:home"), btn("❓ Как пользоваться", "nav:help")],
-      [
-        urlBtn("🌐 Сайт CXRNER MUSIC", "https://cxrnermusic.vercel.app/"),
-        urlBtn("📥 Отправить релиз", "https://t.me/moder_cxrner_bot")
-      ],
-      [btn("ℹ️ О лейбле и 70/30", "guest:faq")]
+      [btn("🤖 AI Assistant", "ai:home"), btn("✍️ Создать пост", "cs:home")],
+      [btn("📖 Как это работает", "onb:how"), btn("ℹ️ О NODERA", "onb:about")]
     ]);
   }
 

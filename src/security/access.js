@@ -71,7 +71,7 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
     if (!isOwner(userId, env)) {
       return {
         allowed: false,
-        reason: "⛔ Доступ разрешён только владельцу CXRNER CENTRAL."
+        reason: "⛔ Доступ разрешён только владельцу платформы NODERA."
       };
     }
     return { allowed: true };
@@ -92,7 +92,7 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
   if (!isPublicTool && !isAdmin(userId, env)) {
     return {
       allowed: false,
-      reason: "🔒 Этот раздел доступен только авторизованной команде CXRNER MUSIC."
+      reason: "🔒 Этот раздел доступен в тарифе NODERA PRO."
     };
   }
 

@@ -93,7 +93,7 @@ test("Phase 2: /start renders branded main menu with OWNER PANEL for 881379104 a
 
   const sendCall = calls.find((c) => c.method === "sendMessage");
   assert.ok(sendCall);
-  assert.ok(sendCall.payload.text.includes("CXRNER CENTRAL"));
+  assert.ok(sendCall.payload.text.includes("NODERA"));
   assert.ok(sendCall.payload.text.includes("Артистов:"));
   assert.ok(sendCall.payload.text.includes("Релизов:"));
   const flatButtons = sendCall.payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
