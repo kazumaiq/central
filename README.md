@@ -1,50 +1,37 @@
-# CXRNER CENTRAL
+# CXRNER CENTRAL 2.0
 
-Independent AI management bot for CXRNER MUSIC.
+AI-центр управления независимым музыкальным лейблом **CXRNER MUSIC** на базе Cloudflare Workers, Telegram Bot API, Gemini API и двух изолированных баз Supabase.
 
-## Architecture
+## Архитектура и модули
 
-- **Runtime:** Cloudflare Workers (webhook-based, no always-on server)
-- **Interface:** Telegram Bot API
-- **AI:** Gemini API through a provider adapter
-- **Data:** Two isolated Supabase projects (CXRNER and personal)
-- **Source control:** GitHub
+- **Runtime:** Cloudflare Workers Free (`POST /telegram/webhook` с мгновенным ACK и фоновой обработкой через `ctx.waitUntil`)
+- **Telegram UX/UI:** Dark Premium интерфейс с централизованным конструктором inline-клавиатур, навигационным стеком (`Назад` / `Главное меню`), защитой от повторных нажатий и `editMessageText`
+- **Модули системы:**
+  - `👑 OWNER PANEL` (`src/services/owner.js`) — доступ строго для владельца (`881379104`): System Overview, AI Management, Database Management, Bot Management и подтверждение чувствительных операций
+  - `🧠 AI Assistant` (`src/ai/gemini.js`, `src/ai/context.js`, `src/services/ai-assistant.js`) — память диалога, разделение системных инструкций и контекстов, выборочное чтение БД, защита от prompt injection и авто-fallback моделей
+  - `✍️ Content Studio` (`src/services/content.js`) — 10 форматов постов для канала CXRNER MUSIC + обязательный **Preview Workflow** и двухэтапное подтверждение публикации владельцем
+  - `🎵 CXRNER MUSIC DB` (`src/services/cxrner.js`) — артисты, релизы, коды UPC, очередь модерации, смарт-ссылки и расчёт роялти **70/30**
+  - `👤 Personal Workspace` (`src/services/personal.js`) — изолированная база владельца (проекты, задачи, заметки, идеи, планы, напоминания, процессы)
+  - `🎨 Design Studio` (`src/services/design.js`) — концепты обложек 3000×3000, видеошотов, брендинга и готовые EN-промпты без платных API
+  - `📊 Analytics` (`src/services/analytics.js`) — честная сводка по реальным данным подключённых сервисов
 
-## Current status
+## Локальная разработка и проверка
 
-Phase 0 scaffold. The bot supports health checks and a minimal Telegram command flow. Database schemas and business workflows are intentionally not assumed; integrations remain read-only until the actual schemas and permissions are reviewed.
-
-## Local development
-
-Requirements: Node.js 22+ and npm.
+Требования: Node.js 22+ и npm.
 
 ```bash
 npm install
 cp .dev.vars.example .dev.vars
+npm test
 npm run dev
 ```
 
-Fill `.dev.vars` with test credentials. Never commit secrets.
+Никогда не добавляйте реальные токены и ключи в Git.
 
-## Cloud deployment
+## Production Deployment
 
-1. Create a Cloudflare account and install Wrangler: `npm install`.
-2. Authenticate: `npx wrangler login`.
-3. Set secrets with `npx wrangler secret put SECRET_NAME`.
-4. Deploy: `npm run deploy`.
-5. Set the Telegram webhook to `https://<worker-domain>/telegram/webhook` using the Telegram Bot API and the same webhook secret configured in Cloudflare.
+Деплой выполняется автоматически через **Cloudflare Workers Builds** при обновлении ветки `main` (либо вручную через `npm run deploy`).
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/SETUP.md](docs/SETUP.md).
+Для личной базы владельца выполните миграцию `supabase/migrations/001_personal_workspace.sql` в SQL Editor проекта **Personal Supabase**.
 
-## Security
-
-- Telegram webhook secret is verified.
-- Admin IDs are allowlisted.
-- Supabase service keys stay server-side and are never sent to the model.
-- AI does not receive arbitrary SQL access.
-- Database tools are read-only in this initial scaffold.
-- Publishing and write operations must require explicit human confirmation.
-
-## Free-tier caveats
-
-Cloudflare Workers, Gemini API and Supabase have quotas, model availability rules, and service-specific restrictions. Free access is not unlimited or guaranteed. Check provider dashboards before production use.
+Подробности: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md) и [docs/SETUP.md](docs/SETUP.md).

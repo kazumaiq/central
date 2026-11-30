@@ -1,6 +1,8 @@
+const utf8Encoder = new TextEncoder();
+
 export function btn(text, callbackData) {
   const data = String(callbackData);
-  if (Buffer.byteLength(data, "utf8") > 64) {
+  if (utf8Encoder.encode(data).length > 64) {
     throw new Error(`Callback data exceeds 64 bytes: ${data}`);
   }
   return { text, callback_data: data };
