@@ -362,7 +362,7 @@ export async function buildContentHomeView(userId, env = {}) {
 
     return {
       text: renderScreen({
-        title: "NODERA · Content Studio",
+        title: "NODERA · Контент",
         subtitle: ctx?.workspace?.name || "Создание и редактура публикаций",
         hint,
         sections: [

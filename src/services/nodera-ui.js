@@ -23,12 +23,12 @@ export function isMultiTenantActive(env = {}) {
 export function noderaMainMenuKeyboard({ isSuperAdmin = false, hasCxrner = false } = {}) {
   const rows = [
     [
-      btn("🤖 AI Assistant", "ai:home", { style: "primary", icon: PREMIUM_EMOJI.brand.id }),
-      btn("✍️ Content Studio", "cs:home", { style: "success", icon: PREMIUM_EMOJI.fire.id })
+      btn("🤖 AI-ассистент", "ai:home", { style: "primary", icon: PREMIUM_EMOJI.brand.id }),
+      btn("✍️ Контент", "cs:home", { style: "success", icon: PREMIUM_EMOJI.fire.id })
     ],
-    [btn("📡 Telegram Channels", "ws:channels"), btn("📊 Analytics", "ws:analytics")],
-    [btn("🚀 Growth Engine", "ws:growth"), btn("🗂️ Workspace", "ws:tasks")],
-    [btn("🔌 Integrations", "ws:integrations"), btn("⚙️ Settings", "ws:settings")],
+    [btn("📡 Каналы", "ws:channels"), btn("📊 Аналитика", "ws:analytics")],
+    [btn("🚀 Рост и аудит", "ws:growth"), btn("🗂️ Пространство", "ws:tasks")],
+    [btn("🔌 Интеграции", "ws:integrations"), btn("⚙️ Настройки", "ws:settings")],
     [btn("💎 Подписка", "ws:billing", { style: "primary" }), btn("❓ Помощь", "nav:help")]
   ];
 
@@ -40,6 +40,20 @@ export function noderaMainMenuKeyboard({ isSuperAdmin = false, hasCxrner = false
   }
   return inlineKeyboard(rows);
 }
+
+const ROLE_LABELS = {
+  owner: "Владелец",
+  admin: "Администратор",
+  editor: "Редактор",
+  member: "Участник"
+};
+
+const SUB_STATUS_LABELS = {
+  TRIAL: "🎁 Пробный период (3 дня)",
+  ACTIVE: "💎 Активна",
+  EXPIRED: "⏸ Истекла",
+  NONE: "⚪ Не активна"
+};
 
 export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
   const ctx = await resolveWorkspaceContext(env, { id: userId, ...from });
@@ -83,10 +97,12 @@ export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
         ? "👑 Founder PRO"
         : "💎 PRO активен";
 
+  const roleLabel = ROLE_LABELS[ctx.role] || ctx.role;
+
   return {
     text: renderScreen({
       title: `NODERA · ${ctx.workspace.name}`,
-      subtitle: `${subBadge} · Роль: ${ctx.role}`,
+      subtitle: `${subBadge} · Роль: ${roleLabel}`,
       sections: [
         renderCard([
           renderKeyValues([
@@ -116,6 +132,7 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
     await answerCallbackQuery(env, queryId);
     const sub = ctx.subscription.subscription;
     const exp = sub?.expires_at ? String(sub.expires_at).slice(0, 10) : "—";
+    const statusText = SUB_STATUS_LABELS[ctx.subscription.status] || ctx.subscription.status;
     await editMessageText(
       env,
       chatId,
@@ -126,7 +143,7 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
         sections: [
           renderCard([
             renderKeyValues([
-              ["Статус", esc(ctx.subscription.status)],
+              ["Статус", esc(statusText)],
               ["Тариф", esc(sub?.plan_code || "нет")],
               ["Действует до", esc(exp)],
               ["Продление PRO", `${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней (через @kazumaiq)`]
@@ -214,7 +231,7 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
       chatId,
       messageId,
       renderScreen({
-        title: "Workspace · Задачи и память",
+        title: "Задачи и память AI",
         subtitle: ctx.workspace.name,
         sections: [renderCard(lines)]
       }),
@@ -344,25 +361,27 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
   if (data === "ws:growth" || data === "ws:settings") {
     await answerCallbackQuery(env, queryId);
     const profile = await ctx.repo.getAiProfile();
+    const isGrowth = data === "ws:growth";
     await editMessageText(
       env,
       chatId,
       messageId,
       renderScreen({
-        title: data === "ws:growth" ? "Growth Engine" : "Настройки воркспейса",
+        title: isGrowth ? "Рост и аудит" : "Настройки",
         subtitle: ctx.workspace.name,
         sections: [
           renderCard([
             renderKeyValues([
-              ["Индустрия", esc(profile?.industry || ctx.workspace.project_type)],
+              ["Ниша проекта", esc(profile?.industry || ctx.workspace.project_type)],
               ["Язык", esc(ctx.workspace.language || "ru")],
-              ["Модель AI", esc(profile?.provider || "gemini")]
+              ["AI-движок", esc(profile?.provider || "gemini")]
             ])
           ])
         ]
       }),
       {
         replyMarkup: inlineKeyboard([
+          ...(isGrowth ? [[btn("🔍 AI-аудит канала", "onb:audit", { style: "success" }), btn("📣 План роста", "ai:quick:promo")]] : []),
           [btn("🧠 Память AI", "ws:memory", { style: "primary" }), btn("💎 Подписка", "ws:billing")],
           navRow("nav:home", false)
         ])

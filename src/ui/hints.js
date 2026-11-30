@@ -155,7 +155,7 @@ export function buildGuideTopicView(topicKey, { isNoderaTenant = false } = {}) {
 
   const cta =
     isNoderaTenant && topicKey === "channel"
-      ? { text: "📡 Telegram Channels", data: "ws:channels" }
+      ? { text: "📡 Каналы", data: "ws:channels" }
       : topic.cta;
 
   const rows = [];

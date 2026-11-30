@@ -51,10 +51,10 @@ test("NODERA Phase 5-8 E2E: new user /start -> welcome -> onboarding -> 8-item m
     await handleTelegramUpdate({ message: { chat: { id: 909090 }, from: client, text: "/start" } }, env);
     const menu = calls.find((c) => c.method === "sendMessage").payload;
     const labels = menu.reply_markup.inline_keyboard.flat().map((b) => b.text);
-    assert.ok(labels.includes("🤖 AI Assistant"));
-    assert.ok(labels.includes("✍️ Content Studio"));
-    assert.ok(labels.includes("📡 Telegram Channels"));
-    assert.ok(labels.includes("🗂️ Workspace"));
+    assert.ok(labels.includes("🤖 AI-ассистент"));
+    assert.ok(labels.includes("✍️ Контент"));
+    assert.ok(labels.includes("📡 Каналы"));
+    assert.ok(labels.includes("🗂️ Пространство"));
     assert.ok(!labels.includes("🎵 CXRNER MUSIC"));
     assert.ok(!labels.includes("👑 Администрирование"));
 

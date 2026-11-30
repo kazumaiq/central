@@ -55,7 +55,7 @@ export function buildAiHomeView(userId, env = {}) {
 
   return {
     text: renderScreen({
-      title: nodera ? "NODERA · AI Assistant" : "AI Assistant",
+      title: nodera ? "NODERA · AI-ассистент" : "AI Assistant",
       subtitle: nodera ? "Персональный AI-ассистент вашего проекта" : "Умный помощник по управлению лейблом",
       hint,
       sections: [

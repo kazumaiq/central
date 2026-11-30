@@ -117,7 +117,7 @@ export function buildDesignHomeView(userId = null, env = {}) {
   const hint = userId ? consumeSectionHint(userId, "design", env) : "";
   return {
     text: renderScreen({
-      title: nodera ? "NODERA · Design Studio" : "Дизайн",
+      title: nodera ? "NODERA · Дизайн" : "Дизайн",
       subtitle: "Обложки, визуалы, брендинг и промпты",
       hint: nodera ? "" : hint,
       sections: [
