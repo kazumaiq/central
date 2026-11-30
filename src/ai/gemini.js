@@ -1,50 +1,73 @@
-const SYSTEM_INSTRUCTION = `Ты - CXRNER CENTRAL, внутренний AI-помощник музыкального лейбла CXRNER MUSIC.
-Отвечай на русском, если пользователь не попросил другой язык.
-Пиши естественно, конкретно и без канцелярита.
-Не выдумывай релизы, артистов, доходы, статусы заявок, даты или статистику.
-Если данных из подключённых систем нет, прямо скажи об этом.
-Не утверждай, что выполнил действие, если backend не подтвердил его.
-Не запрашивай пароли, токены и секретные ключи.
-Публикации, финансовые изменения и изменения данных требуют отдельного подтверждения владельца.`;
+import { buildGeminiContents, buildLayeredContext } from "./context.js";
+import { BASE_SYSTEM_INSTRUCTION } from "./diagnostics.js";
+import {
+  getSession,
+  getSettings,
+  recordAiAttempt,
+  recordAiSuccess,
+  recordError
+} from "../state/store.js";
+import { redactSecrets } from "../utils/format.js";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function requestModel(prompt, env, model, timeoutMs) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+export function buildModelChain(env = {}, explicitModel = null) {
+  const settings = getSettings(env);
+  const candidates = [
+    explicitModel,
+    settings.activeModel,
+    settings.fallbackModel,
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite"
+  ].filter(Boolean);
 
-  const response = await fetch(endpoint, {
+  return Array.from(new Set(candidates)).slice(0, 3);
+}
+
+async function requestModel({ contents, systemText, temperature, maxOutputTokens }, env, model, timeoutMs) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const fetchImpl = env.__geminiFetch || env.__fetch || fetch;
+
+  const started = Date.now();
+  const response = await fetchImpl(endpoint, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-goog-api-key": env.GEMINI_API_KEY
     },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-      contents: [{ role: "user", parts: [{ text: prompt.slice(0, 12000) }] }],
-      generationConfig: { temperature: 0.7, maxOutputTokens: 900 }
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents,
+      generationConfig: {
+        temperature,
+        maxOutputTokens
+      }
     }),
     signal: AbortSignal.timeout(timeoutMs)
   });
+
+  const latencyMs = Date.now() - started;
 
   let data;
   try {
     data = await response.json();
   } catch {
-    return { ok: false, status: response.status, message: "Invalid JSON response" };
+    return { ok: false, status: response.status, latencyMs, message: "Invalid JSON response" };
   }
 
   if (!response.ok) {
-    // Log only the provider's error message/status. Never log API keys or request headers.
+    const safeMsg = redactSecrets(data?.error?.message || "Gemini request failed", env);
     console.error("Gemini API error", {
       model,
       httpStatus: response.status,
       providerStatus: data?.error?.status || "unknown",
-      message: data?.error?.message || "No provider message"
+      message: safeMsg
     });
     return {
       ok: false,
       status: response.status,
-      message: data?.error?.message || "Gemini request failed"
+      latencyMs,
+      message: safeMsg
     };
   }
 
@@ -54,66 +77,120 @@ async function requestModel(prompt, env, model, timeoutMs) {
     .trim();
 
   if (!answer) {
-    return { ok: false, status: 502, message: "Gemini returned no text" };
+    return { ok: false, status: 502, latencyMs, message: "Gemini returned no text" };
   }
 
-  return { ok: true, answer };
+  return { ok: true, answer, latencyMs, model };
 }
 
-export async function generateReply(prompt, env) {
+export async function generateReply(prompt, env = {}, options = {}) {
   if (!env.GEMINI_API_KEY) {
     return "AI пока не подключён. Добавь GEMINI_API_KEY в Cloudflare Secrets.";
   }
 
-  const primaryModel = env.GEMINI_MODEL || "gemini-3.8-flash";
-  // Gemini lists 3.5 Flash-Lite as its low-latency, high-throughput option.
-  const fallbackModel = env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+  const settings = getSettings(env);
+  const userId = options.userId || null;
 
-  const models = primaryModel === fallbackModel
-    ? [primaryModel]
-    : [primaryModel, fallbackModel];
+  // Track last prompt for 1-tap retry in Telegram UI
+  if (userId && !options.isInternalTask) {
+    const session = getSession(userId);
+    session.lastPrompt = prompt;
+  }
 
-  for (const model of models) {
-    const attempts = model === primaryModel ? 2 : 1;
+  // Build separated layers: System Instruction vs Context vs Conversation History
+  const systemText = options.systemInstructionOverride || BASE_SYSTEM_INSTRUCTION;
+  const contextBlock = options.rawPromptOnly
+    ? ""
+    : await buildLayeredContext(prompt, env, {
+        userId,
+        skipDbContext: Boolean(options.skipDbContext)
+      });
+
+  const enrichedUserMessage = contextBlock
+    ? `${contextBlock}\n\n[ЗАПРОС ПОЛЬЗОВАТЕЛЯ]\n${prompt}`
+    : prompt;
+
+  const history =
+    options.history !== undefined
+      ? options.history
+      : userId && settings.enableHistory && !options.skipHistory
+        ? getSession(userId).chatHistory
+        : [];
+
+  const contents = buildGeminiContents(history, enrichedUserMessage);
+  const temperature =
+    typeof options.temperature === "number" ? options.temperature : settings.temperature;
+  const maxOutputTokens = options.maxOutputTokens || 1200;
+
+  const models = buildModelChain(env, options.model);
+  recordAiAttempt();
+
+  let lastStatus = null;
+  let lastTimedOut = false;
+
+  for (let idx = 0; idx < models.length; idx++) {
+    const model = models[idx];
+    const isPrimary = idx === 0;
+    const attempts = isPrimary ? 2 : 1;
+    // Fast timeout budget so user never waits 25+ seconds silently on a hung model
+    const timeoutMs = isPrimary ? 12000 : 10000;
 
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        const result = await requestModel(prompt, env, model, model === primaryModel ? 18000 : 22000);
-        if (result.ok) return result.answer;
+        const result = await requestModel(
+          { contents, systemText, temperature, maxOutputTokens },
+          env,
+          model,
+          timeoutMs
+        );
 
-        // Retry only temporary provider overload / server errors.
-        if (![500, 502, 503, 504].includes(result.status)) {
-          if (model === primaryModel && models.length > 1) break;
-          if (result.status === 429) {
-            return "Gemini временно ограничил частоту запросов (429). Проверь лимиты проекта в AI Studio и попробуй позже.";
-          }
-          if (result.status === 401 || result.status === 403) {
-            return "Gemini отклонил API-ключ (401/403). Проверь ключ и доступ к Gemini API в Google AI Studio.";
-          }
-          if (result.status === 404) {
-            return `Модель "${model}" не найдена или недоступна этому API-ключу.`;
-          }
+        if (result.ok) {
+          recordAiSuccess(result.latencyMs, model);
+          return result.answer;
+        }
+
+        lastStatus = result.status;
+        recordError("gemini", result.message, env, { status: result.status, model });
+
+        // Auth errors apply to the API key itself — stop immediately without wasting time
+        if (result.status === 401 || result.status === 403) {
+          return "Gemini отклонил API-ключ (401/403). Проверь ключ и доступ к Gemini API в Google AI Studio.";
+        }
+
+        // Model not found (404) or rate-limited (429): immediately fall through to next available model!
+        if (result.status === 404 || result.status === 429 || result.status === 400) {
           break;
         }
 
-        if (attempt < attempts) await sleep(1200 * attempt);
+        // Transient 5xx overload: retry once quickly on primary, then fall back
+        if ([500, 502, 503, 504].includes(result.status) && attempt < attempts) {
+          await sleep(650);
+          continue;
+        }
+        break;
       } catch (error) {
         const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
-        console.error("Gemini request transport error", {
-          model,
-          attempt,
-          type: timedOut ? "timeout" : "network"
-        });
-        if (attempt < attempts) {
-          await sleep(1200 * attempt);
-        } else if (model === fallbackModel) {
-          return timedOut
-            ? "Обе модели Gemini не успели ответить. Попробуй ещё раз позже."
-            : "Не удалось связаться с Gemini API. Проверь Cloudflare Worker и попробуй ещё раз.";
+        lastTimedOut = timedOut;
+        recordError("gemini", timedOut ? "Request timeout" : "Network error", env, { model });
+
+        if (attempt < attempts && !timedOut) {
+          await sleep(650);
+        } else {
+          break;
         }
       }
     }
   }
 
-  return "Основная модель Gemini временно перегружена, резервная модель тоже не ответила. Попробуй ещё раз через минуту.";
+  if (lastStatus === 429) {
+    return "⏳ Достигнут минутный лимит бесплатного тарифа Gemini (429) на доступных моделях. Подожди 30–60 секунд и повтори запрос.";
+  }
+  if (lastStatus === 404) {
+    return `⚠️ Выбранная модель недоступна этому API-ключу. Открой OWNER PANEL → AI Management → Выбор модели.`;
+  }
+  if (lastTimedOut) {
+    return "⏱ Серверы Gemini отвечают дольше обычного (тайм-аут). Нажми «Повторить» или попробуй чуть короче сформулировать запрос.";
+  }
+
+  return "⚠️ Сервисы Gemini временно перегружены. Попробуй повторить запрос через полминуты.";
 }

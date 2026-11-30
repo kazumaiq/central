@@ -23,6 +23,7 @@ import {
   renderScreenByName
 } from "./telegram/callbacks.js";
 import { handleOwnerCallback, handleOwnerContextFlow } from "./services/owner.js";
+import { handleAiCallback } from "./services/ai-assistant.js";
 import { aiReplyKeyboard, inlineKeyboard, navRow } from "./ui/keyboards.js";
 import {
   buildHelpScreen,
@@ -40,6 +41,7 @@ export function registerFlowHandler(flowType, handler) {
 }
 
 registerCallbackPrefix("own:", handleOwnerCallback);
+registerCallbackPrefix("ai:", handleAiCallback);
 registerFlowHandler("owner_ai_context", (ctx) =>
   handleOwnerContextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
