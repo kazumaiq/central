@@ -1,0 +1,20 @@
+# Telegram
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+ADMIN_TELEGRAM_IDS=
+
+# Gemini
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.8-flash
+
+# CXRNER Supabase project
+CXRNER_SUPABASE_URL=
+CXRNER_SUPABASE_SERVICE_ROLE_KEY=
+
+# Personal Supabase project (optional)
+PERSONAL_SUPABASE_URL=
+PERSONAL_SUPABASE_SERVICE_ROLE_KEY=
+
+# Comma-separated allowlists; leave empty until schemas are reviewed
+CXRNER_ALLOWED_TABLES=
+PERSONAL_ALLOWED_TABLES=
