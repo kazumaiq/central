@@ -107,13 +107,14 @@ test("Phase 8 E2E: Walk every main menu button, sub-section button, stale callba
     .filter(Boolean);
 
   assert.deepEqual(mainCallbacks, [
-    "ai:home",
-    "cs:home",
-    "gr:home",
     "cx:home",
     "an:home",
-    "prj:home",
+    "cs:home",
+    "ds:home",
+    "pw:home",
+    "ai:home",
     "set:home",
+    "nav:help",
     "own:home"
   ]);
 

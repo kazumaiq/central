@@ -77,7 +77,8 @@ import {
   navRow,
   urlBtn
 } from "../ui/keyboards.js";
-import { esc, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
+import { consumeSectionHint } from "../ui/hints.js";
+import { esc, renderCard, renderErrorCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { generateShortId, stripHtml, truncate } from "../utils/format.js";
 
 // Backward-compatible alias + full 16 formats registry
@@ -186,28 +187,118 @@ export async function generateStructuredPost({
   return parsed;
 }
 
+export const FORMAT_CATEGORIES = {
+  releases: {
+    id: "releases",
+    icon: "🎵",
+    title: "Релизы и артисты",
+    desc: "Пятничный дроп, премьеры, презентации и истории артистов",
+    formats: ["friday_drop", "release", "artist_intro", "congrats", "artist_story", "artist_invite"]
+  },
+  news: {
+    id: "news",
+    icon: "⚡",
+    title: "Новости и объявления",
+    desc: "Обновления лейбла, важные анонсы и кейсы",
+    formats: ["news", "announce", "case_review"]
+  },
+  activities: {
+    id: "activities",
+    icon: "🎁",
+    title: "Активности и конкурсы",
+    desc: "Розыгрыши, DEMO BATTLE, Sample Battle и опросы",
+    formats: ["contest", "demo_battle", "sample_battle", "poll_post"]
+  },
+  edu: {
+    id: "edu",
+    icon: "🧠",
+    title: "Образовательный контент",
+    desc: "Практические гайды и советы для музыкантов",
+    formats: ["edu"]
+  },
+  analytics: {
+    id: "analytics",
+    icon: "📊",
+    title: "Подборки и аналитика",
+    desc: "Результаты прослушиваний и тематические подборки",
+    formats: ["stream_results", "best_comp"]
+  }
+};
+
+export function searchFormatsByQuery(query = "") {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return [];
+  return Object.values(CONTENT_FORMATS).filter((f) =>
+    `${f.title} ${f.shortTitle} ${f.hint} ${f.id}`.toLowerCase().includes(q)
+  );
+}
+
+export function buildFormatCategoriesView() {
+  const cats = Object.values(FORMAT_CATEGORIES);
+  const rows = [
+    [btn("🎵 Релизы и артисты", "cs:cat:releases"), btn("⚡ Новости и объявления", "cs:cat:news")],
+    [btn("🎁 Активности и конкурсы", "cs:cat:activities"), btn("🧠 Образовательный", "cs:cat:edu")],
+    [btn("📊 Подборки и аналитика", "cs:cat:analytics"), btn("🔎 Найти формат", "cs:fmtsearch")],
+    navRow("cs:home")
+  ];
+
+  const lines = cats.map((c) => `${c.icon} <b>${esc(c.title)}</b> (${c.formats.length}) — ${esc(c.desc)}`);
+  return {
+    text: renderScreen({
+      title: "Выбор формата публикации",
+      subtitle: "5 категорий · все 16 форматов сохранены",
+      sections: [renderCard(lines)],
+      action: "Выберите категорию или найдите формат по названию:"
+    }),
+    replyMarkup: inlineKeyboard(rows)
+  };
+}
+
+export function buildCategoryFormatsView(categoryId) {
+  const cat = FORMAT_CATEGORIES[categoryId];
+  if (!cat) return buildFormatCategoriesView();
+  const list = cat.formats.map((id) => CONTENT_FORMATS[id]).filter(Boolean);
+  const rows = [];
+  for (let i = 0; i < list.length; i += 2) {
+    rows.push(list.slice(i, i + 2).map((f) => btn(`${f.icon} ${f.shortTitle}`, `cs:new:${f.id}`)));
+  }
+  rows.push(navRow("cs:cats"));
+  return {
+    text: renderScreen({
+      title: `${cat.icon} ${cat.title}`,
+      subtitle: cat.desc,
+      sections: [renderCard(list.map((f) => `${f.icon} <b>${esc(f.title)}</b>`))],
+      action: "Выберите формат публикации:"
+    }),
+    replyMarkup: inlineKeyboard(rows)
+  };
+}
+
 export async function buildContentHomeView(userId, env = {}) {
   const drafts = listDraftsForUser(userId);
-  const [published, channels, defChannel] = await Promise.all([
+  const [published, channels] = await Promise.all([
     getUnifiedPublishHistory(env, userId, 20),
-    listChannels(env, userId),
-    getDefaultChannel(env, userId)
+    listChannels(env, userId)
   ]);
   const basket = getSession(userId).fridayDropBasket || [];
   const mainCh = channels.find((c) => c.id === "main");
   const testCh = channels.find((c) => c.id === "test");
+  const hint = consumeSectionHint(userId, "content", env);
 
   return {
-    text: [
-      renderHeader("Контент и публикации", `AI Content Studio · По умолчанию: ${defChannel?.title || "CXRNER MUSIC"}`),
-      renderCard([
-        `📡 <b>Основной канал:</b> ${esc(mainCh?.title || "CXRNER MUSIC")} (${esc(mainCh?.chatId || "не задан")}) — ${esc(formatConnectionStatus(mainCh))}`,
-        `🧪 <b>Тестовый канал:</b> ${esc(testCh?.title || "CXRNER TEST")} (${esc(testCh?.chatId || "не подключён")}) — ${esc(formatConnectionStatus(testCh))}`,
-        `🔥 <b>Пятничный дроп:</b> в подборке <b>${basket.length}</b> трек(ов)`,
-        `📝 <b>Черновики:</b> ${drafts.length} · <b>Опубликовано:</b> ${published.length}`
-      ]),
-      "Отправь ссылку на релиз прямо в чат или выбери инструмент студии:"
-    ].join("\n"),
+    text: renderScreen({
+      title: "Контент",
+      subtitle: "Единый центр создания и публикации постов",
+      hint,
+      sections: [
+        renderCard([
+          `📡 <b>Основной канал:</b> ${esc(mainCh?.title || "CXRNER MUSIC")} — ${esc(formatConnectionStatus(mainCh))}`,
+          `🧪 <b>Тестовый канал:</b> ${esc(testCh?.title || "CXRNER TEST")} — ${esc(formatConnectionStatus(testCh))}`,
+          `📝 <b>Черновики:</b> ${drafts.length} · <b>Опубликовано:</b> ${published.length}${basket.length ? ` · <b>Дроп:</b> ${basket.length}` : ""}`
+        ])
+      ],
+      action: "Отправьте ссылку на трек в чат или выберите действие:"
+    }),
     replyMarkup: contentStudioKeyboard()
   };
 }
@@ -1073,6 +1164,43 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     return;
   }
 
+  if (data === "cs:cats") {
+    clearActiveFlow(userId);
+    navigateTo(userId, "cs:cats");
+    await answerCallbackQuery(env, queryId);
+    const view = buildFormatCategoriesView();
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("cs:cat:")) {
+    const catId = data.slice("cs:cat:".length);
+    clearActiveFlow(userId);
+    await answerCallbackQuery(env, queryId);
+    const view = buildCategoryFormatsView(catId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "cs:fmtsearch") {
+    setActiveFlow(userId, { type: "content_format_search" });
+    await answerCallbackQuery(env, queryId, "Поиск формата");
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Поиск формата",
+        subtitle: "Быстрый подбор из 16 форматов",
+        sections: [
+          "Напишите ключевое слово, например: <i>«релиз»</i>, <i>«дроп»</i>, <i>«конкурс»</i>, <i>«батл»</i>, <i>«гайд»</i> или <i>«опрос»</i>."
+        ]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("cs:cats")]) }
+    );
+    return;
+  }
+
   if (data.startsWith("cs:formats:")) {
     const page = Number(data.slice("cs:formats:".length)) || 0;
     await answerCallbackQuery(env, queryId);
@@ -1647,6 +1775,39 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     return;
   }
 
+  if (data.startsWith("cs:del:ask:")) {
+    const draftId = data.slice("cs:del:ask:".length);
+    const draft = getDraft(draftId);
+    if (!draft) {
+      await answerCallbackQuery(env, queryId, "Черновик уже удалён", true);
+      const view = await buildContentHomeView(userId, env);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    }
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Удалить черновик?",
+        subtitle: "Подтверждение действия",
+        sections: [
+          renderCard([
+            "Черновик и история его правок будут удалены без возможности восстановления."
+          ])
+        ],
+        action: "Подтвердите действие:"
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("🗑 Да, удалить", `cs:del:${draft.id}`), btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]
+        ])
+      }
+    );
+    return;
+  }
+
   if (data.startsWith("cs:del:")) {
     const draftId = data.slice("cs:del:".length);
     deleteDraft(draftId);
@@ -2028,8 +2189,48 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 handleContentCallback.renderScreen = async (screenName, userId, env) => {
   if (screenName === "cs:friday") return buildFridayDropBasketView(userId);
   if (screenName === "cs:channels") return buildChannelSelectionView(userId, env, null);
+  if (screenName === "cs:cats") return buildFormatCategoriesView();
   return buildContentHomeView(userId, env);
 };
+
+export async function handleContentFormatSearchFlow({ userId, chatId, text, env, sendMessageFn }) {
+  clearActiveFlow(userId);
+  const found = searchFormatsByQuery(text);
+  if (!found.length) {
+    await sendMessageFn(
+      env,
+      chatId,
+      renderScreen({
+        title: "Поиск формата",
+        sections: [
+          renderErrorCard({
+            what: `по запросу «${text.trim().slice(0, 60)}» форматы не найдены.`,
+            fix: "попробуйте другое слово или выберите категорию вручную."
+          })
+        ]
+      }),
+      { replyMarkup: inlineKeyboard([[btn("🔎 Попробовать снова", "cs:fmtsearch")], navRow("cs:cats")]) }
+    );
+    return;
+  }
+
+  const rows = [];
+  for (let i = 0; i < found.length; i += 2) {
+    rows.push(found.slice(i, i + 2).map((f) => btn(`${f.icon} ${f.shortTitle}`, `cs:new:${f.id}`)));
+  }
+  rows.push(navRow("cs:cats"));
+  await sendMessageFn(
+    env,
+    chatId,
+    renderScreen({
+      title: "Найденные форматы",
+      subtitle: `Найдено: ${found.length}`,
+      sections: [renderCard(found.map((f) => `${f.icon} <b>${esc(f.title)}</b>`))],
+      action: "Выберите подходящий формат:"
+    }),
+    { replyMarkup: inlineKeyboard(rows) }
+  );
+}
 
 export async function handleContentBriefFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
   const urls = extractUrls(text);

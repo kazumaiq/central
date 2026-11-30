@@ -44,6 +44,7 @@ import {
   handleContentBriefFlow,
   handleContentCallback,
   handleContentEditFlow,
+  handleContentFormatSearchFlow,
   handleContentImageFlow,
   handleContentLinkEditFlow,
   handleContentMissingMetaFlow,
@@ -138,6 +139,9 @@ registerFlowHandler("friday_collector", (ctx) => {
 });
 registerFlowHandler("content_missing_meta", (ctx) =>
   handleContentMissingMetaFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("content_format_search", (ctx) =>
+  handleContentFormatSearchFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("content_edit", (ctx) =>
   handleContentEditFlow({ ...ctx, sendMessageFn: sendMessage })

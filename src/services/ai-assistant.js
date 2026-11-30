@@ -19,7 +19,8 @@ import {
 } from "../state/store.js";
 import { answerCallbackQuery, editMessageText, sendChatAction } from "../telegram/api.js";
 import { aiAssistantKeyboard, aiReplyKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
-import { esc, formatLatency, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
+import { consumeSectionHint } from "../ui/hints.js";
+import { esc, formatLatency, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 
 const QUICK_PROMPTS = {
   summary:
@@ -33,24 +34,25 @@ const QUICK_PROMPTS = {
 export function buildAiHomeView(userId, env = {}) {
   const settings = getSettings(env);
   const session = getSession(userId);
-  const sys = getSystemState();
-  const aiReady = Boolean(env.GEMINI_API_KEY);
-
-  const text = [
-    renderHeader("AI Assistant", "Интеллектуальный ассистент управления лейблом"),
-    renderCard([
-      renderKeyValues([
-        ["Статус ядра", aiReady ? `🟢 <code>${esc(settings.activeModel)}</code>` : "⚪ Ожидает GEMINI_API_KEY"],
-        ["Память диалога", settings.enableHistory ? `🟢 ${session.chatHistory.length}/12 сообщений` : "⚪ Выключена"],
-        ["Данные лейбла (DB)", settings.enableDbContext ? "🟢 Выборочный контекст" : "⚪ Отключены"],
-        ["Средний отклик", esc(formatLatency(sys.metrics.lastAiLatencyMs))]
-      ])
-    ]),
-    "Напиши любой вопрос прямо в чат или запусти быстрый сценарий кнопками ниже:"
-  ].join("\n");
+  const aiReady = Boolean(env.GEMINI_API_KEY || env.OPENROUTER_API_KEY);
+  const hint = consumeSectionHint(userId, "ai", env);
 
   return {
-    text,
+    text: renderScreen({
+      title: "AI Assistant",
+      subtitle: "Умный помощник по управлению лейблом",
+      hint,
+      sections: [
+        renderCard([
+          renderKeyValues([
+            ["AI-помощник", aiReady ? "работает" : "требует настройки"],
+            ["Память диалога", settings.enableHistory ? `включена (${session.chatHistory.length}/12)` : "выключена"],
+            ["Контекст базы", settings.enableDbContext ? "подключён" : "выключен"]
+          ])
+        ])
+      ],
+      action: "Напишите вопрос в чат или выберите готовый сценарий:"
+    }),
     replyMarkup: aiAssistantKeyboard({
       hasHistory: session.chatHistory.length > 0,
       dbContextOn: settings.enableDbContext

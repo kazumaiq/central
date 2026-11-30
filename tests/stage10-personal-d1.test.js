@@ -303,7 +303,7 @@ test("Stage 10 End-to-End Integration: Personal Workspace UI, Owner DB Panel, an
       env
     );
     const pwHomeEdit = tgCalls.find((c) => c.method === "editMessageText");
-    assert.ok(pwHomeEdit.payload.text.includes("Cloudflare D1"));
+    assert.ok(pwHomeEdit.payload.text.includes("подключено"));
     assert.ok(pwHomeEdit.payload.text.includes("1 / 0"));
 
     // 3. Run Owner DB Read Inspection + D1 R/W Probe — verify ZERO Supabase writes ever occur!

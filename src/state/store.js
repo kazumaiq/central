@@ -68,6 +68,8 @@ const state = {
     temperature: 0.68,
     enableDbContext: true,
     enableHistory: true,
+    enableHints: true,
+    enableNotifications: true,
     customContextNote: "",
     channelId: "", // falls back to env.TELEGRAM_CHANNEL_ID || "@cxrnermusic"
     guestMode: "info"
@@ -110,6 +112,8 @@ export function getSettings(env = {}) {
     temperature: state.settings.temperature,
     enableDbContext: state.settings.enableDbContext,
     enableHistory: state.settings.enableHistory,
+    enableHints: state.settings.enableHints !== false,
+    enableNotifications: state.settings.enableNotifications !== false,
     customContextNote: state.settings.customContextNote,
     channelId: resolvedMainChatId,
     guestMode: state.settings.guestMode
@@ -166,6 +170,7 @@ export function getSession(userId) {
       lastPrompt: "",
       activeDraftId: null,
       fridayDropBasket: [], // Multi-link collector for Friday Drop
+      seenHints: new Set(),
       updatedAt: Date.now()
     };
     state.sessions.set(key, session);
@@ -190,6 +195,22 @@ export function navigateTo(userId, screen) {
   }
   session.screen = screen;
   return session;
+}
+
+export function markSectionVisited(userId, sectionKey) {
+  const session = getSession(userId);
+  if (!(session.seenHints instanceof Set)) {
+    session.seenHints = new Set();
+  }
+  const key = String(sectionKey || "").trim();
+  if (!key || session.seenHints.has(key)) return false;
+  session.seenHints.add(key);
+  return true;
+}
+
+export function resetSectionHints(userId) {
+  const session = getSession(userId);
+  session.seenHints = new Set();
 }
 
 export function popNavigation(userId) {

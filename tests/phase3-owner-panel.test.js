@@ -109,7 +109,7 @@ test("Phase 3: Owner 881379104 can access System Overview, AI Management, Model 
     },
     env
   );
-  assert.ok(calls.find((c) => c.method === "editMessageText").payload.text.includes("OWNER PANEL"));
+  assert.ok(calls.find((c) => c.method === "editMessageText").payload.text.includes("Администрирование"));
 
   // AI Ping test
   calls.length = 0;

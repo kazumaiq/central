@@ -21,12 +21,14 @@ import {
   updateSettings
 } from "../state/store.js";
 import { answerCallbackQuery, editMessageText } from "./api.js";
+import { buildGuideTopicView } from "../ui/hints.js";
 import {
   buildGuestFaqScreen,
   buildHelpScreen,
   buildHomeScreen,
   buildProjectsHubScreen,
-  buildSettingsScreen
+  buildSettingsScreen,
+  buildSettingsStyleScreen
 } from "../ui/screens.js";
 import { inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { renderHeader } from "../ui/theme.js";
@@ -133,6 +135,14 @@ export async function handleCallbackQuery(callbackQuery, env) {
     return;
   }
 
+  if (data.startsWith("help:")) {
+    const topicKey = data.slice("help:".length);
+    const view = buildGuideTopicView(topicKey);
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
   if (data === "guest:faq") {
     const view = buildGuestFaqScreen();
     await answerCallbackQuery(env, queryId);
@@ -143,7 +153,7 @@ export async function handleCallbackQuery(callbackQuery, env) {
   if (data === "prj:home") {
     clearActiveFlow(userId);
     navigateTo(userId, "projects");
-    const view = buildProjectsHubScreen(userId, env);
+    const view = await buildProjectsHubScreen(userId, env);
     await answerCallbackQuery(env, queryId);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
@@ -157,6 +167,19 @@ export async function handleCallbackQuery(callbackQuery, env) {
     if (data === "set:home") {
       clearActiveFlow(userId);
       navigateTo(userId, "settings");
+    } else if (data === "set:style") {
+      await answerCallbackQuery(env, queryId);
+      const view = buildSettingsStyleScreen(env);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+      return;
+    } else if (data === "set:toggle:hints") {
+      const nextHints = settings.enableHints === false;
+      updateSettings({ enableHints: nextHints });
+      toast = nextHints ? "💡 Подсказки включены" : "⚪ Подсказки выключены";
+    } else if (data === "set:toggle:notif") {
+      const nextNotif = settings.enableNotifications === false;
+      updateSettings({ enableNotifications: nextNotif });
+      toast = nextNotif ? "🔔 Уведомления включены" : "⚪ Уведомления выключены";
     } else if (data === "set:toggle:history") {
       const nextHist = !settings.enableHistory;
       updateSettings({ enableHistory: nextHist });

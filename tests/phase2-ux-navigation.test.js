@@ -93,18 +93,18 @@ test("Phase 2: /start renders branded main menu with OWNER PANEL for 881379104 a
 
   const sendCall = calls.find((c) => c.method === "sendMessage");
   assert.ok(sendCall);
-  assert.ok(sendCall.payload.text.includes("💜 <b>CXRNER CENTRAL</b>"));
-  assert.ok(sendCall.payload.text.includes("Количество артистов"));
-  assert.ok(sendCall.payload.text.includes("Количество релизов"));
+  assert.ok(sendCall.payload.text.includes("CXRNER CENTRAL"));
+  assert.ok(sendCall.payload.text.includes("Артистов:"));
+  assert.ok(sendCall.payload.text.includes("Релизов:"));
   const flatButtons = sendCall.payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
-  assert.ok(flatButtons.includes("🧠 AI Assistant"));
-  assert.ok(flatButtons.includes("📝 Контент и публикации"));
-  assert.ok(flatButtons.includes("📈 Рост и маркетинг"));
-  assert.ok(flatButtons.includes("🎧 Артисты и релизы"));
+  assert.ok(flatButtons.includes("🎵 Релизы"));
   assert.ok(flatButtons.includes("📊 Аналитика"));
-  assert.ok(flatButtons.includes("📁 Мои проекты"));
+  assert.ok(flatButtons.includes("✍️ Контент"));
+  assert.ok(flatButtons.includes("🎨 Дизайн"));
+  assert.ok(flatButtons.includes("🗂️ Мои проекты"));
+  assert.ok(flatButtons.includes("🤖 AI Assistant"));
   assert.ok(flatButtons.includes("⚙️ Настройки"));
-  assert.ok(flatButtons.includes("👑 Панель владельца"));
+  assert.ok(flatButtons.includes("👑 Администрирование"));
 
   // Guest user check
   calls.length = 0;
@@ -120,7 +120,7 @@ test("Phase 2: /start renders branded main menu with OWNER PANEL for 881379104 a
   );
   const guestSend = calls.find((c) => c.method === "sendMessage");
   const guestButtons = guestSend.payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
-  assert.ok(!guestButtons.includes("👑 Панель владельца"));
+  assert.ok(!guestButtons.includes("👑 Администрирование"));
 
   // Settings -> Help -> Back navigation
   calls.length = 0;
@@ -152,7 +152,7 @@ test("Phase 2: /start renders branded main menu with OWNER PANEL for 881379104 a
     },
     env
   );
-  assert.ok(calls.find((c) => c.method === "editMessageText").payload.text.includes("Help &amp; Navigation"));
+  assert.ok(calls.find((c) => c.method === "editMessageText").payload.text.includes("Как пользоваться ботом"));
 
   calls.length = 0;
   await handleTelegramUpdate(

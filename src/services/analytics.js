@@ -12,8 +12,10 @@ import {
 } from "../state/store.js";
 import { answerCallbackQuery, editMessageText, sendChatAction } from "../telegram/api.js";
 import { analyticsKeyboard, btn, inlineKeyboard, navRow } from "../ui/keyboards.js";
+import { consumeSectionHint } from "../ui/hints.js";
 import {
   esc,
+  renderScreen,
   formatLatency,
   renderCard,
   renderHeader,
@@ -97,37 +99,35 @@ export async function collectAnalyticsSnapshot(env = {}, options = {}) {
   };
 }
 
-export async function buildAnalyticsHomeView(env = {}) {
+export async function buildAnalyticsHomeView(env = {}, userId = null) {
   const snap = await collectAnalyticsSnapshot(env, { includeLiveChannel: true });
-
-  const text = [
-    renderHeader("📊 Аналитика", "Реальные показатели @cxrnermusic, заявок и контента"),
-    "<b>1. Показатели Telegram-канала (реальные данные):</b>",
-    renderCard([
-      renderKeyValues([
-        ["Подписчики", esc(snap.subscribers)],
-        ["Прирост (7 дн. / 30 дн.)", `${esc(snap.growth7d)} / ${esc(snap.growth30d)}`],
-        ["Просмотры публикаций", esc(snap.postViews)],
-        ["Реакции", esc(snap.reactions)],
-        ["Комментарии", esc(snap.comments)],
-        ["Репосты", esc(snap.reposts)],
-        ["Публикации", esc(snap.channelPostsTotal)]
-      ])
-    ]),
-    "<b>2. Воронка лейбла и база CXRNER DB:</b>",
-    renderCard([
-      renderKeyValues([
-        ["Заявки артистов", esc(snap.submissions)],
-        ["Конверсия постов в заявки", esc(snap.conversionRate)],
-        ["Артисты / Релизы в БД", `${esc(snap.totalArtists)} / ${esc(snap.totalReleases)}`],
-        ["AI-запросы / Посты из бота", `${esc(snap.aiStats)} · опубл.: ${esc(snap.publishedPosts)}`]
-      ])
-    ]),
-    "<i>Реальные метрики Telegram строго отделены от закрытых показателей и неподключённой БД.</i>"
-  ].join("\n");
+  const hint = userId ? consumeSectionHint(userId, "analytics", env) : "";
 
   return {
-    text,
+    text: renderScreen({
+      title: "Аналитика",
+      subtitle: "Показатели аудитории, релизов и публикаций",
+      hint,
+      sections: [
+        renderCard([
+          renderKeyValues([
+            ["Подписчики канала", esc(snap.subscribers)],
+            ["Прирост (7 / 30 дн.)", `${esc(snap.growth7d)} / ${esc(snap.growth30d)}`],
+            ["Просмотры публикаций", esc(snap.postViews)],
+            ["Реакции", esc(snap.reactions)],
+            ["Всего публикаций", esc(snap.channelPostsTotal)]
+          ])
+        ]),
+        renderCard([
+          renderKeyValues([
+            ["Заявки артистов", esc(snap.submissions)],
+            ["Артисты / Релизы", `${esc(snap.totalArtists)} / ${esc(snap.totalReleases)}`],
+            ["Опубликовано из бота", esc(snap.publishedPosts)]
+          ])
+        ])
+      ],
+      action: "Выберите отчёт или направление анализа:"
+    }),
     replyMarkup: analyticsKeyboard()
   };
 }
@@ -137,7 +137,7 @@ export async function handleAnalyticsCallback({ queryId, userId, chatId, message
     clearActiveFlow(userId);
     navigateTo(userId, "an:home");
     await answerCallbackQuery(env, queryId, data === "an:refresh" ? "Срез обновлён" : "");
-    const view = await buildAnalyticsHomeView(env);
+    const view = await buildAnalyticsHomeView(env, userId);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }

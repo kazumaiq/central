@@ -36,8 +36,10 @@ import {
   registerWebhook
 } from "../telegram/api.js";
 import { btn, inlineKeyboard, navRow, ownerPanelKeyboard } from "../ui/keyboards.js";
+import { consumeSectionHint } from "../ui/hints.js";
 import {
   esc,
+  renderScreen,
   formatLatency,
   formatTimestamp,
   renderCard,
@@ -63,7 +65,7 @@ export async function buildOwnerHomeView(userId, env = {}) {
   const pwOk = d1Bound || (await checkProjectConfigured(env, "personal"));
 
   const text = [
-    renderHeader("OWNER PANEL", "Административный центр владельца (ID 881379104)"),
+    renderHeader("Администрирование", "Панель владельца · системный контур"),
     renderCard([
       `${statusDot(true)} <b>Cloudflare Worker:</b> Online (${esc(env.APP_ENV || "production")})`,
       `${statusDot(Boolean(env.TELEGRAM_BOT_TOKEN))} <b>Telegram API:</b> Активен`,
@@ -575,6 +577,35 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
   }
 
   // Full Live Diagnostics
+  if (data === "own:usage") {
+    const sys = getSystemState();
+    const users = Array.from(sys.users.values());
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Статистика использования",
+        subtitle: "Активность системы с момента запуска",
+        sections: [
+          renderCard([
+            renderKeyValues([
+              ["Всего событий", String(sys.metrics.totalUpdates)],
+              ["Запросов к AI", `${sys.metrics.aiRequests} (ошибок: ${sys.metrics.aiErrors})`],
+              ["Чтений / записей БД", `${sys.metrics.dbReads} / ${sys.metrics.dbWrites}`],
+              ["Опубликовано постов", String(sys.metrics.publishedPosts)],
+              ["Пользователей в сессии", String(users.length)],
+              ["Последняя задержка AI", formatLatency(sys.metrics.lastAiLatencyMs)]
+            ])
+          ])
+        ]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("own:home")]) }
+    );
+    return;
+  }
+
   if (data === "own:diag") {
     await answerCallbackQuery(env, queryId, "Запускаю полную диагностику…");
     const [aiPing, cxPing, pwPing, wh] = await Promise.all([

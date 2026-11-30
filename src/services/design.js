@@ -14,7 +14,8 @@ import {
   sendMessage
 } from "../telegram/api.js";
 import { btn, designStudioKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
-import { esc, renderCard, renderHeader } from "../ui/theme.js";
+import { consumeSectionHint } from "../ui/hints.js";
+import { esc, renderCard, renderHeader, renderScreen } from "../ui/theme.js";
 
 export const DESIGN_SYSTEM_INSTRUCTION = [
   "Ты — арт-директор и визуальный продюсер музыкального лейбла CXRNER MUSIC.",
@@ -62,18 +63,23 @@ export const DESIGN_TOOLS = {
   }
 };
 
-export function buildDesignHomeView() {
+export function buildDesignHomeView(userId = null, env = {}) {
+  const hint = userId ? consumeSectionHint(userId, "design", env) : "";
   return {
-    text: [
-      renderHeader("Design Studio", "Арт-дирекшн, концепты обложек и промпт-инжиниринг"),
-      renderCard([
-        "▫️ <b>Обложки 3000×3000:</b> идеи с учётом требований модерации DSP",
-        "▫️ <b>Видеошоты и Canvas:</b> раскадровки под сниппеты и Reels",
-        "▫️ <b>Готовые EN-промпты:</b> бесплатно копируй в любой генератор изображений",
-        "▫️ <b>Брендинг и креативы:</b> айдентика резидентов и рекламные связки"
-      ]),
-      "Выбери творческий инструмент:"
-    ].join("\n"),
+    text: renderScreen({
+      title: "Дизайн",
+      subtitle: "Обложки, визуалы, брендинг и промпты",
+      hint,
+      sections: [
+        renderCard([
+          "▫️ <b>Обложки 3000×3000:</b> концепции под требования площадок",
+          "▫️ <b>Визуалы:</b> идеи для Canvas, Видеошотов и Reels",
+          "▫️ <b>Промпты:</b> готовые описания для генерации изображений",
+          "▫️ <b>Брендинг и реклама:</b> стиль артиста и креативы"
+        ])
+      ],
+      action: "Выберите инструмент:"
+    }),
     replyMarkup: designStudioKeyboard()
   };
 }
@@ -101,7 +107,7 @@ export async function handleDesignCallback({ queryId, userId, chatId, messageId,
     clearActiveFlow(userId);
     navigateTo(userId, "ds:home");
     await answerCallbackQuery(env, queryId);
-    const view = buildDesignHomeView();
+    const view = buildDesignHomeView(userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
@@ -186,7 +192,7 @@ export async function handleDesignCallback({ queryId, userId, chatId, messageId,
   }
 }
 
-handleDesignCallback.renderScreen = async () => buildDesignHomeView();
+handleDesignCallback.renderScreen = async () => buildDesignHomeView(userId, env);
 
 export async function handleDesignBriefFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
   const rl = checkRateLimit(userId, "ai");

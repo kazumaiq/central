@@ -18,7 +18,8 @@ import {
 } from "../state/store.js";
 import { answerCallbackQuery, editMessageText, sendChatAction } from "../telegram/api.js";
 import { btn, inlineKeyboard, navRow, personalWorkspaceKeyboard } from "../ui/keyboards.js";
-import { esc, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
+import { consumeSectionHint } from "../ui/hints.js";
+import { esc, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { generateShortId, truncate } from "../utils/format.js";
 
 export const PERSONAL_CATEGORIES = {
@@ -464,24 +465,29 @@ registerPersonalContextBuilder(async (_query, userId, env) => {
 export async function buildPersonalHomeView(userId, env = {}) {
   requireOwnerStrict(userId, env);
 
+  const hint = consumeSectionHint(userId, "projects", env);
+
   if (isD1Bound(env)) {
     const svc = createPersonalD1Service(env, userId);
     const overview = await svc.getWorkspaceOverview();
     return {
-      text: [
-        renderHeader("Personal Workspace", "Изолированная база владельца · Cloudflare D1"),
-        renderCard([
-          renderKeyValues([
-            ["Хранилище", "🟢 Cloudflare D1 (<code>cxrner_personal</code>)"],
-            ["Активные проекты", String(overview.activeProjects)],
-            ["Задачи (в работе / готово)", `${overview.openTasks} / ${overview.doneTasks}`],
-            ["Заметки и идеи", `${overview.notesCount} / ${overview.ideasCount}`],
-            ["Планы и напоминания", `${overview.activePlans} / ${overview.pendingReminders}`],
-            ["Память AI / Реплик чата", `${overview.aiMemoriesCount} / ${overview.chatTurnsCount}`]
+      text: renderScreen({
+        title: "Мои проекты",
+        subtitle: "Личное рабочее пространство",
+        hint,
+        sections: [
+          renderCard([
+            renderKeyValues([
+              ["Личное хранилище", "подключено"],
+              ["Проекты", String(overview.activeProjects)],
+              ["Задачи (в работе / готово)", `${overview.openTasks} / ${overview.doneTasks}`],
+              ["Заметки / Идеи", `${overview.notesCount} / ${overview.ideasCount}`],
+              ["Планы / Напоминания", `${overview.activePlans} / ${overview.pendingReminders}`]
+            ])
           ])
-        ]),
-        "Физическая изоляция: привязка <code>PERSONAL_DB</code> отделена от Supabase лейбла и доступна только ID <code>881379104</code>."
-      ].join("\n"),
+        ],
+        action: "Выберите раздел:"
+      }),
       replyMarkup: personalWorkspaceKeyboard()
     };
   }
@@ -493,24 +499,23 @@ export async function buildPersonalHomeView(userId, env = {}) {
   const plansAndRem = items.filter((i) => i.category === "plans" || i.category === "reminders").length;
 
   return {
-    text: [
-      renderHeader("Personal Workspace", "Изолированное рабочее пространство владельца"),
-      renderCard([
-        renderKeyValues([
-          [
-            "Хранилище",
-            storage === "supabase"
-              ? "🟢 Personal Supabase DB"
-              : "🟡 Сессионная память (привязка PERSONAL_DB не обнаружена)"
-          ],
-          ["Активные задачи", String(activeTasks)],
-          ["Личные проекты", String(projects)],
-          ["Заметки и идеи", String(notesAndIdeas)],
-          ["Планы и напоминания", String(plansAndRem)]
+    text: renderScreen({
+      title: "Мои проекты",
+      subtitle: "Личное рабочее пространство",
+      hint,
+      sections: [
+        renderCard([
+          renderKeyValues([
+            ["Личное хранилище", storage === "supabase" ? "подключено" : "локальный режим"],
+            ["Проекты", String(projects)],
+            ["Активные задачи", String(activeTasks)],
+            ["Заметки и идеи", String(notesAndIdeas)],
+            ["Планы и напоминания", String(plansAndRem)]
+          ])
         ])
-      ]),
-      "Данные этого раздела полностью изолированы от базы лейбла и доступны только ID <code>881379104</code>."
-    ].join("\n"),
+      ],
+      action: "Выберите раздел:"
+    }),
     replyMarkup: personalWorkspaceKeyboard()
   };
 }

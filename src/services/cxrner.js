@@ -4,7 +4,8 @@ import { sanitizeForPrompt, wrapUntrustedData } from "../security/access.js";
 import { clearActiveFlow, navigateTo, recordEvent, setActiveFlow } from "../state/store.js";
 import { answerCallbackQuery, editMessageText } from "../telegram/api.js";
 import { btn, cxrnerHubKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
-import { esc, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
+import { consumeSectionHint } from "../ui/hints.js";
+import { esc, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { formatNumber, truncate } from "../utils/format.js";
 import { FALLBACK_ARTISTS, FALLBACK_RELEASES } from "./catalog-fallback.js";
 
@@ -374,35 +375,37 @@ registerLabelContextBuilder(async (query, env) => {
   return parts.length > 0 ? wrapUntrustedData("cxrner_db", parts.join("\n\n")) : "";
 });
 
-export async function buildCxrnerHomeView(env = {}) {
+export async function buildCxrnerHomeView(env = {}, userId = null) {
   const configured = await checkProjectConfigured(env, "cxrner");
+  const hint = userId ? consumeSectionHint(userId, "releases", env) : "";
   let summaryBlock;
 
   if (configured) {
     const stats = await fetchLabelStatsSummary(env);
     summaryBlock = renderKeyValues([
-      ["Источник", "🟢 Supabase CXRNER DB"],
-      ["Артистов в базе", String(stats.artistsCount)],
+      ["База лейбла", "подключена"],
+      ["Артистов", String(stats.artistsCount)],
       ["Релизов (одобрено / всего)", `${stats.approvedCount} / ${stats.totalItems}`],
-      ["С присвоенным UPC", String(stats.withUpcCount)],
       ["В очереди модерации", String(stats.pendingCount)],
-      ["Модель роялти", "70% Артист / 30% Лейбл"]
+      ["Роялти", "70% артисту / 30% лейблу"]
     ]);
   } else {
     summaryBlock = renderKeyValues([
-      ["Источник", "🟡 Временный каталог-адаптер (Supabase ещё не подключён)"],
-      ["Резидентов в каталоге", String(FALLBACK_ARTISTS.length)],
+      ["База лейбла", "ожидает подключения (показан каталог)"],
+      ["Артистов в каталоге", String(FALLBACK_ARTISTS.length)],
       ["Релизов в каталоге", String(FALLBACK_RELEASES.length)],
-      ["Модель роялти", "70% Артист / 30% Лейбл"]
+      ["Роялти", "70% артисту / 30% лейблу"]
     ]);
   }
 
   return {
-    text: [
-      renderHeader("Артисты и релизы", "Каталог CXRNER MUSIC, дистрибуция и роялти"),
-      renderCard([summaryBlock]),
-      "Выбери раздел:"
-    ].join("\n"),
+    text: renderScreen({
+      title: "Релизы",
+      subtitle: "Артисты, релизы, заявки, модерация и роялти",
+      hint,
+      sections: [renderCard([summaryBlock])],
+      action: "Выберите подраздел:"
+    }),
     replyMarkup: cxrnerHubKeyboard()
   };
 }
@@ -412,7 +415,7 @@ export async function handleCxrnerCallback({ queryId, userId, chatId, messageId,
     clearActiveFlow(userId);
     navigateTo(userId, "cx:home");
     await answerCallbackQuery(env, queryId);
-    const view = await buildCxrnerHomeView(env);
+    const view = await buildCxrnerHomeView(env, userId);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
     return;
   }
