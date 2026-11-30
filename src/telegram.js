@@ -11,7 +11,8 @@ async function telegramRequest(env, method, payload) {
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10000)
     }
   );
 
@@ -73,6 +74,13 @@ export async function handleTelegramUpdate(update, env) {
   if (!env.GEMINI_API_KEY) {
     await sendMessage(env, chatId, "AI пока не подключён. Добавь GEMINI_API_KEY в Cloudflare Secrets.");
     return;
+  }
+
+  await sendMessage(env, chatId, "⏳ Запрос принят. Обращаюсь к Gemini...");
+  try {
+    await telegramRequest(env, "sendChatAction", { chat_id: chatId, action: "typing" });
+  } catch {
+    // Typing indicator is optional; continue with the AI request.
   }
 
   const answer = await generateReply(prompt, env);
