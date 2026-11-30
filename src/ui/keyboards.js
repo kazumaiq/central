@@ -1,0 +1,214 @@
+export function btn(text, callbackData) {
+  const data = String(callbackData);
+  if (Buffer.byteLength(data, "utf8") > 64) {
+    throw new Error(`Callback data exceeds 64 bytes: ${data}`);
+  }
+  return { text, callback_data: data };
+}
+
+export function urlBtn(text, url) {
+  return { text, url };
+}
+
+export function inlineKeyboard(rows = []) {
+  return {
+    inline_keyboard: rows.filter((row) => Array.isArray(row) && row.length > 0)
+  };
+}
+
+export function navRow(backTarget = "nav:back", includeHome = true) {
+  const row = [];
+  if (backTarget) row.push(btn("⬅️ Назад", backTarget));
+  if (includeHome) row.push(btn("🏠 Главное меню", "nav:home"));
+  return row;
+}
+
+export function mainMenuKeyboard({ isOwnerUser = false, isAdminUser = false } = {}) {
+  if (!isAdminUser && !isOwnerUser) {
+    return inlineKeyboard([
+      [urlBtn("🌐 Сайт CXRNER MUSIC", "https://cxrnermusic.com")],
+      [urlBtn("📥 Отправить релиз", "https://t.me/moder_cxrner_bot")],
+      [btn("ℹ️ О лейбле и 70/30", "guest:faq"), btn("❓ Помощь", "nav:help")]
+    ]);
+  }
+
+  const rows = [
+    [btn("🧠 AI Assistant", "ai:home")],
+    [btn("🎵 CXRNER MUSIC", "cx:home"), btn("📊 Analytics", "an:home")],
+    [btn("✍️ Content Studio", "cs:home"), btn("🎨 Design Studio", "ds:home")],
+    [
+      btn("🗂 Projects", "prj:home"),
+      ...(isOwnerUser ? [btn("👤 Personal Workspace", "pw:home")] : [])
+    ],
+    [btn("⚙️ Settings", "set:home"), btn("❓ Help", "nav:help")]
+  ];
+
+  if (isOwnerUser) {
+    rows.push([btn("👑 OWNER PANEL", "own:home")]);
+  }
+
+  return inlineKeyboard(rows);
+}
+
+export function aiAssistantKeyboard({ hasHistory = false, dbContextOn = true } = {}) {
+  return inlineKeyboard([
+    [btn("💬 Новый диалог", "ai:prompt"), btn("📋 Сводка по лейблу", "ai:quick:summary")],
+    [btn("🎯 Идеи промо релиза", "ai:quick:promo"), btn("📊 Анализ заявок", "ai:quick:forms")],
+    [
+      btn(dbContextOn ? "🗄 Контекст БД: ВКЛ" : "🗄 Контекст БД: ВЫКЛ", "ai:toggle:db"),
+      ...(hasHistory ? [btn("🧹 Очистить память", "ai:clear")] : [btn("ℹ️ Режим работы", "ai:info")])
+    ],
+    navRow("nav:back")
+  ]);
+}
+
+export function aiReplyKeyboard() {
+  return inlineKeyboard([
+    [btn("🔄 Повторить / Уточнить", "ai:retry"), btn("🧹 Очистить диалог", "ai:clear")],
+    [btn("🧠 AI Меню", "ai:home"), btn("🏠 Главное меню", "nav:home")]
+  ]);
+}
+
+export function cxrnerHubKeyboard() {
+  return inlineKeyboard([
+    [btn("🎤 Артисты", "cx:art:0"), btn("💿 Релизы", "cx:rel:0")],
+    [btn("📈 Статистика", "cx:stats"), btn("💰 Финансы", "cx:fin")],
+    [btn("📥 Заявки", "cx:sub:all:0"), btn("🔎 Поиск", "cx:search")],
+    navRow("nav:back")
+  ]);
+}
+
+export function contentStudioKeyboard({ hasDrafts = false } = {}) {
+  const rows = [
+    [btn("🚀 Анонс релиза", "cs:new:release"), btn("🔥 Пятничный дроп", "cs:new:friday")],
+    [btn("🏆 Поздравление артиста", "cs:new:congrats"), btn("📊 Результаты недели", "cs:new:weekly")],
+    [btn("📰 Новости лейбла", "cs:new:news"), btn("🎤 Промо артиста", "cs:new:promo")],
+    [btn("📢 Объявление", "cs:new:announce"), btn("🎁 Конкурс", "cs:new:contest")],
+    [btn("🎹 Sample Battle", "cs:new:sample_battle"), btn("🎧 DEMO BATTLE", "cs:new:demo_battle")]
+  ];
+  if (hasDrafts) {
+    rows.push([btn("🗂 Мои черновики", "cs:drafts")]);
+  }
+  rows.push(navRow("nav:back"));
+  return inlineKeyboard(rows);
+}
+
+export function contentPreviewKeyboard(draftId, { isOwnerUser = false } = {}) {
+  const rows = [
+    [btn("👁 Предпросмотр", `cs:prv:${draftId}`), btn("✏️ Редактировать", `cs:edt:${draftId}`)],
+    [btn("🔄 Перегенерировать", `cs:reg:${draftId}`), btn("📋 Копировать", `cs:cpy:${draftId}`)]
+  ];
+  if (isOwnerUser) {
+    rows.push([btn("📤 Опубликовать", `cs:pub:ask:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]);
+  } else {
+    rows.push([btn("❌ Отменить", `cs:del:${draftId}`)]);
+  }
+  rows.push([btn("✍️ В Content Studio", "cs:home"), btn("🏠 Главное меню", "nav:home")]);
+  return inlineKeyboard(rows);
+}
+
+export function contentPublishConfirmKeyboard(draftId) {
+  return inlineKeyboard([
+    [btn("✅ Подтвердить публикацию", `cs:pub:ok:${draftId}`)],
+    [btn("⬅️ Назад к черновику", `cs:prv:${draftId}`), btn("❌ Отменить", `cs:del:${draftId}`)]
+  ]);
+}
+
+export function designStudioKeyboard() {
+  return inlineKeyboard([
+    [btn("🖼 Идеи обложек", "ds:new:cover"), btn("🎬 Концепции визуалов", "ds:new:visual")],
+    [btn("✨ Промпты генерации", "ds:new:prompt"), btn("🧬 Брендинг артиста", "ds:new:brand")],
+    [btn("📣 Рекламные концепции", "ds:new:ads"), btn("🎨 Визуальные референсы", "ds:new:refs")],
+    navRow("nav:back")
+  ]);
+}
+
+export function personalWorkspaceKeyboard() {
+  return inlineKeyboard([
+    [btn("🗂 Проекты", "pw:cat:projects"), btn("✅ Задачи", "pw:cat:tasks")],
+    [btn("📝 Заметки", "pw:cat:notes"), btn("💡 Идеи", "pw:cat:ideas")],
+    [btn("📅 Планы", "pw:cat:plans"), btn("⏰ Напоминания", "pw:cat:reminders")],
+    [btn("⚙️ Рабочие процессы", "pw:cat:workflows"), btn("➕ Быстрая запись", "pw:add:tasks")],
+    [btn("🧠 AI-планировщик", "pw:aiplan")],
+    navRow("nav:back")
+  ]);
+}
+
+export function projectsHubKeyboard({ isOwnerUser = false } = {}) {
+  const rows = [
+    [btn("💿 Релизы в работе", "cx:sub:pending:0"), btn("🚀 Каталог релизов", "cx:rel:0")],
+    [btn("✍️ Контент-план поста", "cs:home"), btn("🎨 Дизайн-концепт", "ds:home")]
+  ];
+  if (isOwnerUser) {
+    rows.unshift([btn("🗂 Личные проекты", "pw:cat:projects"), btn("➕ Новый проект", "pw:add:projects")]);
+  }
+  rows.push(navRow("nav:back"));
+  return inlineKeyboard(rows);
+}
+
+export function analyticsKeyboard() {
+  return inlineKeyboard([
+    [btn("🔄 Обновить данные", "an:refresh"), btn("📈 Детали CXRNER DB", "cx:stats")],
+    [btn("🧠 AI-отчёт по метрикам", "an:aireport")],
+    navRow("nav:back")
+  ]);
+}
+
+export function settingsKeyboard(settings = {}, { isOwnerUser = false } = {}) {
+  const rows = [
+    [
+      btn(
+        settings.enableHistory ? "🧠 Память диалога: ВКЛ" : "🧠 Память диалога: ВЫКЛ",
+        "set:toggle:history"
+      )
+    ],
+    [
+      btn(
+        settings.enableDbContext ? "🗄 Данные БД в AI: ВКЛ" : "🗄 Данные БД в AI: ВЫКЛ",
+        "set:toggle:db"
+      )
+    ],
+    [
+      btn("🎯 Точный", "set:temp:0.3"),
+      btn("⚖️ Баланс", "set:temp:0.65"),
+      btn("🔥 Креатив", "set:temp:0.9")
+    ],
+    [btn("🧹 Сбросить историю чата", "ai:clear")]
+  ];
+
+  if (isOwnerUser) {
+    rows.push([
+      btn("📡 Канал публикации", "set:mut:channel"),
+      btn("👑 Owner Panel", "own:home")
+    ]);
+  }
+
+  rows.push(navRow("nav:back"));
+  return inlineKeyboard(rows);
+}
+
+export function helpKeyboard({ isOwnerUser = false, isAdminUser = false } = {}) {
+  if (!isOwnerUser && !isAdminUser) {
+    return inlineKeyboard([
+      [btn("ℹ️ О лейбле и роялти 70/30", "guest:faq")],
+      [btn("🏠 На главную", "nav:home")]
+    ]);
+  }
+  const rows = [
+    [btn("🧠 AI Assistant", "ai:home"), btn("✍️ Content Studio", "cs:home")],
+    [btn("🎵 CXRNER MUSIC", "cx:home"), btn("⚙️ Settings", "set:home")]
+  ];
+  if (isOwnerUser) {
+    rows.push([btn("👑 OWNER PANEL", "own:home")]);
+  }
+  rows.push(navRow("nav:back"));
+  return inlineKeyboard(rows);
+}
+
+export function ownerPanelKeyboard() {
+  return inlineKeyboard([
+    [btn("🖥 System Overview", "own:sys"), btn("🧠 AI Management", "own:ai")],
+    [btn("🗄 Database Management", "own:db"), btn("🤖 Bot Management", "own:bot")],
+    navRow("nav:back")
+  ]);
+}
