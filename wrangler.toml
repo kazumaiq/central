@@ -7,3 +7,4 @@ preview_urls = false
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
 APP_ENV = "production"
+ADMIN_TELEGRAM_IDS = "881379104"
