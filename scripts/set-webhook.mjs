@@ -14,7 +14,7 @@ const response = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, 
   body: JSON.stringify({
     url,
     secret_token: secret,
-    allowed_updates: ["message"],
+    allowed_updates: ["message", "callback_query", "edited_message"],
     drop_pending_updates: false
   })
 });
@@ -25,4 +25,4 @@ if (!response.ok || !result.ok) {
   process.exit(1);
 }
 
-console.log(`Webhook registered: ${url}`);
+console.log(`Webhook registered: ${url} (message, callback_query, edited_message)`);
