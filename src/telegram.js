@@ -57,6 +57,7 @@ import {
 } from "./services/design.js";
 import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
+import { handleOnboardingCallback, handleOnboardingSetupFlow } from "./services/onboarding.js";
 import {
   handleGrowthCallback,
   handleGrowthCustomFlow
@@ -84,6 +85,7 @@ registerCallbackPrefix("cx:", handleCxrnerCallback);
 registerCallbackPrefix("pw:", handlePersonalCallback);
 registerCallbackPrefix("cs:", handleContentCallback);
 registerCallbackPrefix("ap:", handleAutopilotCallback);
+registerCallbackPrefix("onb:", handleOnboardingCallback);
 registerCallbackPrefix("ds:", handleDesignCallback);
 registerCallbackPrefix("an:", handleAnalyticsCallback);
 registerCallbackPrefix("gr:", handleGrowthCallback);
@@ -153,6 +155,9 @@ registerFlowHandler("content_link_edit", (ctx) =>
 );
 registerFlowHandler("content_image", (ctx) =>
   handleContentImageFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("onboarding_setup", (ctx) =>
+  handleOnboardingSetupFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("design_brief", (ctx) =>
   handleDesignBriefFlow({ ...ctx, sendMessageFn: sendMessage })
@@ -254,7 +259,13 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     return;
   }
 
-  if (!isAdmin(userId, env)) {
+  const userIsAdmin = isAdmin(userId, env);
+  if (!userIsAdmin && getSettings(env).guestMode === "strict") {
+    const guestHome = await buildHomeScreen(userId, env);
+    await sendMessage(env, chatId, guestHome.text, { replyMarkup: guestHome.replyMarkup });
+    return;
+  }
+  if (!userIsAdmin && ["/settings", "/owner", "/cxrner", "/status"].includes(cmd)) {
     const guestHome = await buildHomeScreen(userId, env);
     await sendMessage(env, chatId, guestHome.text, { replyMarkup: guestHome.replyMarkup });
     return;

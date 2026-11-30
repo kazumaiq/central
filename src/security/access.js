@@ -84,6 +84,7 @@ export function authorizeCallback(userId, callbackData = "", env = {}) {
     data === "nav:help" ||
     data.startsWith("help:") ||
     data.startsWith("guest:") ||
+    data.startsWith("onb:") ||
     data.startsWith("ai:") ||
     data.startsWith("ds:") ||
     data.startsWith("cs:");
