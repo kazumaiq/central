@@ -33,6 +33,11 @@ import {
   handlePersonalAddFlow,
   handlePersonalCallback
 } from "./services/personal.js";
+import {
+  handleContentBriefFlow,
+  handleContentCallback,
+  handleContentEditFlow
+} from "./services/content.js";
 import { aiReplyKeyboard, inlineKeyboard, navRow } from "./ui/keyboards.js";
 import {
   buildHelpScreen,
@@ -53,6 +58,7 @@ registerCallbackPrefix("own:", handleOwnerCallback);
 registerCallbackPrefix("ai:", handleAiCallback);
 registerCallbackPrefix("cx:", handleCxrnerCallback);
 registerCallbackPrefix("pw:", handlePersonalCallback);
+registerCallbackPrefix("cs:", handleContentCallback);
 registerFlowHandler("owner_ai_context", (ctx) =>
   handleOwnerContextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
@@ -64,6 +70,12 @@ registerFlowHandler("royalty_calc", (ctx) =>
 );
 registerFlowHandler("personal_add", (ctx) =>
   handlePersonalAddFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("content_brief", (ctx) =>
+  handleContentBriefFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("content_edit", (ctx) =>
+  handleContentEditFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 
 export async function handleTelegramUpdate(update, env, meta = {}) {
