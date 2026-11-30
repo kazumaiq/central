@@ -1,16 +1,18 @@
 import { checkProjectConfigured } from "../db/supabase.js";
 import { isAdmin, isOwner } from "../security/access.js";
-import { getSession, getSettings, getSystemState } from "../state/store.js";
+import { fetchLabelArtists, fetchUnifiedReleases } from "../services/cxrner.js";
+import { listPersonalItems } from "../services/personal.js";
+import { getSession, getSettings } from "../state/store.js";
 import {
+  btn,
   helpKeyboard,
   inlineKeyboard,
   mainMenuKeyboard,
   navRow,
   projectsHubKeyboard,
-  settingsKeyboard,
-  btn
+  settingsKeyboard
 } from "./keyboards.js";
-import { esc, formatLatency, renderCard, renderHeader, renderKeyValues, statusDot } from "./theme.js";
+import { esc, renderCard, renderHeader, renderKeyValues, statusDot } from "./theme.js";
 
 export async function buildHomeScreen(userId, env = {}) {
   const owner = isOwner(userId, env);
@@ -21,7 +23,7 @@ export async function buildHomeScreen(userId, env = {}) {
     if (settings.guestMode === "strict") {
       return {
         text: [
-          renderHeader("PRIVATE ACCESS", "AI Management System"),
+          renderHeader("PRIVATE ACCESS", "AI Marketing & Management System"),
           "🔒 Доступ ограничен авторизованной командой <b>CXRNER MUSIC</b>.",
           "",
           "Для отправки релиза используй официального бота дистрибуции @moder_cxrner_bot."
@@ -32,8 +34,8 @@ export async function buildHomeScreen(userId, env = {}) {
 
     return {
       text: [
-        "🟣 <b>CXRNER CENTRAL</b>",
-        "<i>AI Management System · CXRNER MUSIC</i>",
+        "💜 <b>CXRNER CENTRAL</b>",
+        "<i>AI Marketing &amp; Label Ecosystem · CXRNER MUSIC</i>",
         "━━━━━━━━━━━━━━━━━━━━",
         "Добро пожаловать в экосистему независимого лейбла <b>CXRNER MUSIC</b>.",
         "",
@@ -44,35 +46,49 @@ export async function buildHomeScreen(userId, env = {}) {
           "▫️ <b>Отправка демо и релизов:</b> @moder_cxrner_bot"
         ]),
         "",
-        "<i>Внутренние модули управления доступны владельцу и A&amp;R-команде лейбла.</i>"
+        "<i>Панель управления доступна владельцу и команде лейбла.</i>"
       ].join("\n"),
       replyMarkup: mainMenuKeyboard({ isOwnerUser: false, isAdminUser: false })
     };
   }
 
-  const aiConfigured = Boolean(env.GEMINI_API_KEY);
+  const aiConfigured = Boolean(env.GEMINI_API_KEY || env.OPENROUTER_API_KEY);
   const cxDbConfigured = await checkProjectConfigured(env, "cxrner");
-  const personalDbConfigured = await checkProjectConfigured(env, "personal");
-  const sys = getSystemState();
   const settings = getSettings(env);
-  const session = getSession(userId);
+
+  const [{ artists }, { items: releases }] = await Promise.all([
+    fetchLabelArtists(env),
+    fetchUnifiedReleases(env)
+  ]);
+  const approvedReleasesCount = releases.filter((r) => r.status === "approved").length;
+
+  let activeTasksCount = 0;
+  if (owner) {
+    try {
+      const { items } = await listPersonalItems(userId, env);
+      activeTasksCount = items.filter((i) => i.status !== "done").length;
+    } catch {
+      activeTasksCount = 0;
+    }
+  }
+
+  const providerLabel =
+    settings.aiProvider === "openrouter"
+      ? `OpenRouter (${settings.openRouterModel})`
+      : `Gemini (${settings.activeModel})`;
 
   const text = [
-    "🟣 <b>CXRNER CENTRAL</b>",
-    "<code>AI Management System</code>",
+    "💜 <b>CXRNER CENTRAL</b>",
+    "<i>AI Marketing Director · Content Studio · Growth System</i>",
     "━━━━━━━━━━━━━━━━━━━━",
-    "Центр управления <b>CXRNER MUSIC</b>.",
-    "",
     renderCard([
-      `${statusDot(aiConfigured)} <b>AI Core:</b> ${aiConfigured ? esc(settings.activeModel) : "Не подключён"}`,
-      `${statusDot(cxDbConfigured)} <b>CXRNER DB:</b> ${cxDbConfigured ? "Подключена" : "Ожидает ключей"}`,
-      ...(owner
-        ? [`${statusDot(personalDbConfigured)} <b>Personal DB:</b> ${personalDbConfigured ? "Подключена" : "Локальная сессия"}`]
-        : []),
-      `⚡ <b>Память чата:</b> ${session.chatHistory.length} сообщ. · Задержка AI: ${formatLatency(sys.metrics.lastAiLatencyMs)}`
+      `${statusDot(aiConfigured)} <b>AI Core:</b> ${aiConfigured ? esc(providerLabel) : "Не подключён"}`,
+      `${statusDot(cxDbConfigured, !cxDbConfigured)} <b>Подключение базы:</b> ${cxDbConfigured ? "Supabase Live" : "Каталог-адаптер"}`,
+      `🎧 <b>Количество артистов:</b> ${artists.length}`,
+      `💿 <b>Количество релизов:</b> ${approvedReleasesCount}`,
+      `📌 <b>Активные задачи:</b> ${activeTasksCount}`
     ]),
-    "",
-    "Выбери модуль ниже или просто напиши запрос в чат — <b>AI Assistant</b> ответит с учётом контекста лейбла."
+    "Пришли <b>ссылку на трек</b> прямо в чат для мгновенного поста или выбери раздел ниже:"
   ].join("\n");
 
   return {
@@ -111,26 +127,16 @@ export function buildSettingsScreen(userId, env = {}) {
         : `Сбалансированный (${settings.temperature})`;
 
   const lines = [
-    renderHeader("Settings", "Параметры интерфейса и AI-движка"),
+    renderHeader("Настройки", "Параметры генерации и публикации"),
     renderCard([
       renderKeyValues([
-        ["Активная модель", `<code>${esc(settings.activeModel)}</code>`],
-        ["Резервная модель", `<code>${esc(settings.fallbackModel)}</code>`],
         ["Стиль генерации", esc(tempLabel)],
-        ["Память диалога", settings.enableHistory ? `🟢 Включена (${session.chatHistory.length}/12)` : "⚪ Выключена"],
-        ["Контекст CXRNER DB", settings.enableDbContext ? "🟢 Автоматический" : "⚪ Отключён"],
-        ...(owner
-          ? [
-              [
-                "Канал для постов",
-                settings.channelId ? `<code>${esc(settings.channelId)}</code>` : "⚪ Не задан (только превью)"
-              ]
-            ]
-          : [])
+        ["Память диалога", settings.enableHistory ? `🟢 Вкл (${session.chatHistory.length}/12)` : "⚪ Выкл"],
+        ["Данные лейбла в AI", settings.enableDbContext ? "🟢 Авто" : "⚪ Выкл"],
+        ...(owner ? [["Канал публикации", `<code>${esc(settings.channelId)}</code>`]] : [])
       ])
     ]),
-    "",
-    "Нажми на параметр ниже для мгновенного переключения:"
+    "Переключи нужный параметр одним нажатием:"
   ];
 
   return {
@@ -148,29 +154,18 @@ export function buildHelpScreen(userId, env = {}) {
   }
 
   const lines = [
-    renderHeader("Help & Navigation", "Справочник модулей CXRNER CENTRAL 2.0"),
+    renderHeader("Help & Navigation", "Справочник CXRNER CENTRAL 2.0"),
     "<b>Основные разделы:</b>",
-    "▫️ <b>🧠 AI Assistant</b> — умный чат с памятью диалога и доступом к данным лейбла.",
-    "▫️ <b>🎵 CXRNER MUSIC</b> — артисты, релизы, коды UPC, финансы 70/30, заявки и поиск.",
-    "▫️ <b>✍️ Content Studio</b> — 10 форматов постов для канала с обязательным превью и подтверждением.",
-    "▫️ <b>🎨 Design Studio</b> — концепты обложек, визуалов, брендинга и готовые промпты.",
-    "▫️ <b>📊 Analytics</b> — реальная сводка по релизам, заявкам, AI и публикациям.",
-    ...(owner
-      ? [
-          "▫️ <b>👤 Personal Workspace</b> — изолированная личная база задач, проектов, идей и заметок.",
-          "▫️ <b>👑 OWNER PANEL</b> — диагностика систем, управление моделями Gemini, БД и вебхуком."
-        ]
-      : []),
+    "▫️ <b>🧠 AI Assistant</b> — диалог с директором по маркетингу и памятью контекста.",
+    "▫️ <b>📝 Контент и публикации</b> — генератор постов по ссылкам, Пятничный дроп, 16 форматов и превью.",
+    "▫️ <b>📈 Рост и маркетинг</b> — аудит @cxrnermusic, привлечение артистов и план на 30 дней.",
+    "▫️ <b>🎧 Артисты и релизы</b> — каталог резидентов, треков, коды UPC и роялти 70/30.",
+    "▫️ <b>📊 Аналитика</b> — живые метрики канала и еженедельный AI-отчёт.",
+    "▫️ <b>📁 Мои проекты</b> — личные задачи, проекты и Design Studio.",
+    ...(owner ? ["▫️ <b>👑 Панель владельца</b> — системная диагностика, модели AI, БД и вебхук."] : []),
     "",
     renderCard([
-      "<b>Быстрые команды:</b>",
-      "<code>/start</code> — главное меню",
-      "<code>/ai &lt;запрос&gt;</code> — быстрый вопрос AI (или просто напиши текст)",
-      "<code>/studio</code> — открыть Content Studio",
-      "<code>/cxrner</code> — база лейбла CXRNER MUSIC",
-      ...(owner ? ["<code>/owner</code> — панель владельца"] : []),
-      "<code>/status</code> — экспресс-статус систем",
-      "<code>/cancel</code> — отменить текущий ввод"
+      "<b>Быстрый сценарий:</b> просто отправь ссылку на трек в чат — бот сам разберёт метаданные и подготовит пост для @cxrnermusic!"
     ])
   ];
 
@@ -180,32 +175,28 @@ export function buildHelpScreen(userId, env = {}) {
   };
 }
 
-export function buildProjectsHubScreen(userId, env = {}) {
+export async function buildProjectsHubScreen(userId, env = {}) {
   const owner = isOwner(userId, env);
-  const personalCount = getSystemState().personalFallbackItems.filter(
-    (item) => item.category === "projects"
-  ).length;
+  let activeCount = 0;
+  if (owner) {
+    try {
+      const { items } = await listPersonalItems(userId, env);
+      activeCount = items.filter((i) => i.status !== "done").length;
+    } catch {
+      activeCount = 0;
+    }
+  }
 
   return {
     text: [
-      renderHeader("Projects Hub", "Управление релизами, кампаниями и проектами"),
+      renderHeader("📁 Мои проекты", "Личные задачи, дизайн-концепты и релизный пайплайн"),
       renderCard([
-        "▫️ <b>Релизный пайплайн:</b> контроль заявок на отгрузке, модерации и с кодами UPC",
-        "▫️ <b>Контент-кампании:</b> подготовка анонсов, пятничных дропов и баттлов",
-        ...(owner
-          ? [`▫️ <b>Личные проекты владельца:</b> быстрый переход в Personal Workspace (${personalCount} в кэше)`]
-          : [])
+        ...(owner ? [`▫️ <b>Активных личных задач и проектов:</b> ${activeCount}`] : []),
+        "▫️ <b>Дизайн и обложки:</b> генерация идей 3000×3000, видеошотов и EN-промптов",
+        "▫️ <b>Релизы в работе:</b> контроль очереди дистрибуции"
       ]),
-      "",
-      "Выбери направление работы:"
+      "Выбери рабочий инструмент:"
     ].join("\n"),
     replyMarkup: projectsHubKeyboard({ isOwnerUser: owner })
-  };
-}
-
-export function buildModulePlaceholderScreen(title, subtitle, description) {
-  return {
-    text: [renderHeader(title, subtitle), description].join("\n"),
-    replyMarkup: inlineKeyboard([navRow("nav:back")])
   };
 }

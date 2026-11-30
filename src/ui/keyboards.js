@@ -36,20 +36,25 @@ export function mainMenuKeyboard({ isOwnerUser = false, isAdminUser = false } = 
 
   const rows = [
     [btn("🧠 AI Assistant", "ai:home")],
-    [btn("🎵 CXRNER MUSIC", "cx:home"), btn("📊 Analytics", "an:home")],
-    [btn("✍️ Content Studio", "cs:home"), btn("🎨 Design Studio", "ds:home")],
-    [
-      btn("🗂 Projects", "prj:home"),
-      ...(isOwnerUser ? [btn("👤 Personal Workspace", "pw:home")] : [])
-    ],
-    [btn("⚙️ Settings", "set:home"), btn("❓ Help", "nav:help")]
+    [btn("📝 Контент и публикации", "cs:home"), btn("📈 Рост и маркетинг", "gr:home")],
+    [btn("🎧 Артисты и релизы", "cx:home"), btn("📊 Аналитика", "an:home")],
+    [btn("📁 Мои проекты", "prj:home"), btn("⚙️ Настройки", "set:home")]
   ];
 
   if (isOwnerUser) {
-    rows.push([btn("👑 OWNER PANEL", "own:home")]);
+    rows.push([btn("👑 Панель владельца", "own:home")]);
   }
 
   return inlineKeyboard(rows);
+}
+
+export function growthHubKeyboard() {
+  return inlineKeyboard([
+    [btn("🔍 Аудит канала", "gr:aud"), btn("🚀 Стратегия роста", "gr:strat")],
+    [btn("🎤 Привлечение артистов", "gr:acq"), btn("📣 Идеи продвижения", "gr:ideas")],
+    [btn("📊 Эффективность контента", "gr:eff"), btn("📅 План на 30 дней", "cal:home")],
+    navRow("nav:back")
+  ]);
 }
 
 export function aiAssistantKeyboard({ hasHistory = false, dbContextOn = true } = {}) {
@@ -133,13 +138,13 @@ export function personalWorkspaceKeyboard() {
 }
 
 export function projectsHubKeyboard({ isOwnerUser = false } = {}) {
-  const rows = [
-    [btn("💿 Релизы в работе", "cx:sub:pending:0"), btn("🚀 Каталог релизов", "cx:rel:0")],
-    [btn("✍️ Контент-план поста", "cs:home"), btn("🎨 Дизайн-концепт", "ds:home")]
-  ];
+  const rows = [];
   if (isOwnerUser) {
-    rows.unshift([btn("🗂 Личные проекты", "pw:cat:projects"), btn("➕ Новый проект", "pw:add:projects")]);
+    rows.push([btn("👤 Личное пространство", "pw:home"), btn("✅ Мои задачи", "pw:cat:tasks")]);
+    rows.push([btn("🗂 Личные проекты", "pw:cat:projects"), btn("➕ Новая задача", "pw:add:tasks")]);
   }
+  rows.push([btn("🎨 Дизайн и обложки", "ds:home"), btn("💿 Релизы в работе", "cx:sub:pending:0")]);
+  rows.push([btn("❓ Справка по боту", "nav:help")]);
   rows.push(navRow("nav:back"));
   return inlineKeyboard(rows);
 }

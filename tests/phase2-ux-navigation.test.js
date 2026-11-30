@@ -93,19 +93,18 @@ test("Phase 2: /start renders branded main menu with OWNER PANEL for 881379104 a
 
   const sendCall = calls.find((c) => c.method === "sendMessage");
   assert.ok(sendCall);
-  assert.ok(sendCall.payload.text.includes("CXRNER CENTRAL"));
-  assert.ok(sendCall.payload.text.includes("AI Management System"));
+  assert.ok(sendCall.payload.text.includes("💜 <b>CXRNER CENTRAL</b>"));
+  assert.ok(sendCall.payload.text.includes("Количество артистов"));
+  assert.ok(sendCall.payload.text.includes("Количество релизов"));
   const flatButtons = sendCall.payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
   assert.ok(flatButtons.includes("🧠 AI Assistant"));
-  assert.ok(flatButtons.includes("🎵 CXRNER MUSIC"));
-  assert.ok(flatButtons.includes("📊 Analytics"));
-  assert.ok(flatButtons.includes("✍️ Content Studio"));
-  assert.ok(flatButtons.includes("🎨 Design Studio"));
-  assert.ok(flatButtons.includes("🗂 Projects"));
-  assert.ok(flatButtons.includes("👤 Personal Workspace"));
-  assert.ok(flatButtons.includes("⚙️ Settings"));
-  assert.ok(flatButtons.includes("❓ Help"));
-  assert.ok(flatButtons.includes("👑 OWNER PANEL"));
+  assert.ok(flatButtons.includes("📝 Контент и публикации"));
+  assert.ok(flatButtons.includes("📈 Рост и маркетинг"));
+  assert.ok(flatButtons.includes("🎧 Артисты и релизы"));
+  assert.ok(flatButtons.includes("📊 Аналитика"));
+  assert.ok(flatButtons.includes("📁 Мои проекты"));
+  assert.ok(flatButtons.includes("⚙️ Настройки"));
+  assert.ok(flatButtons.includes("👑 Панель владельца"));
 
   // Guest user check
   calls.length = 0;
@@ -121,16 +120,10 @@ test("Phase 2: /start renders branded main menu with OWNER PANEL for 881379104 a
   );
   const guestSend = calls.find((c) => c.method === "sendMessage");
   const guestButtons = guestSend.payload.reply_markup.inline_keyboard.flat().map((b) => b.text);
-  assert.ok(!guestButtons.includes("👑 OWNER PANEL"));
-  assert.ok(!guestButtons.includes("👤 Personal Workspace"));
-});
+  assert.ok(!guestButtons.includes("👑 Панель владельца"));
 
-test("Phase 2: Callback navigation (Settings -> Back -> Home) uses editMessageText cleanly", async () => {
-  resetStoreForTests();
-  resetSecurityStateForTests();
-  const { env, calls } = createMockTelegramEnv();
-
-  // Navigate to Settings
+  // Settings -> Help -> Back navigation
+  calls.length = 0;
   await handleTelegramUpdate(
     {
       callback_query: {
@@ -145,9 +138,8 @@ test("Phase 2: Callback navigation (Settings -> Back -> Home) uses editMessageTe
 
   let editCall = calls.find((c) => c.method === "editMessageText");
   assert.ok(editCall);
-  assert.ok(editCall.payload.text.includes("Settings"));
+  assert.ok(editCall.payload.text.includes("Настройки"));
 
-  // Navigate to Help, then Back -> returns to Settings
   calls.length = 0;
   await handleTelegramUpdate(
     {
@@ -174,5 +166,5 @@ test("Phase 2: Callback navigation (Settings -> Back -> Home) uses editMessageTe
     },
     env
   );
-  assert.ok(calls.find((c) => c.method === "editMessageText").payload.text.includes("Settings"));
+  assert.ok(calls.find((c) => c.method === "editMessageText").payload.text.includes("Настройки"));
 });
