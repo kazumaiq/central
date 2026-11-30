@@ -17,7 +17,12 @@ import {
   sendChatAction,
   sendMessage
 } from "./telegram/api.js";
-import { handleCallbackQuery, renderScreenByName } from "./telegram/callbacks.js";
+import {
+  handleCallbackQuery,
+  registerCallbackPrefix,
+  renderScreenByName
+} from "./telegram/callbacks.js";
+import { handleOwnerCallback, handleOwnerContextFlow } from "./services/owner.js";
 import { aiReplyKeyboard, inlineKeyboard, navRow } from "./ui/keyboards.js";
 import {
   buildHelpScreen,
@@ -33,6 +38,11 @@ const flowHandlers = new Map();
 export function registerFlowHandler(flowType, handler) {
   flowHandlers.set(flowType, handler);
 }
+
+registerCallbackPrefix("own:", handleOwnerCallback);
+registerFlowHandler("owner_ai_context", (ctx) =>
+  handleOwnerContextFlow({ ...ctx, sendMessageFn: sendMessage })
+);
 
 export async function handleTelegramUpdate(update, env, meta = {}) {
   const sys = getSystemState();

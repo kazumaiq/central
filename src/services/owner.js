@@ -1,0 +1,696 @@
+import {
+  getEffectiveSystemInstruction,
+  listAvailableGeminiModels,
+  testGeminiPing
+} from "../ai/diagnostics.js";
+import { checkProjectConfigured, insertRow, pingDatabase } from "../db/supabase.js";
+import { isOwner } from "../security/access.js";
+import {
+  clearActiveFlow,
+  getSettings,
+  getSystemState,
+  navigateTo,
+  recordEvent,
+  setActiveFlow,
+  updateSettings
+} from "../state/store.js";
+import {
+  answerCallbackQuery,
+  editMessageText,
+  getWebhookInfo,
+  registerWebhook
+} from "../telegram/api.js";
+import { btn, inlineKeyboard, navRow, ownerPanelKeyboard } from "../ui/keyboards.js";
+import {
+  esc,
+  formatLatency,
+  formatTimestamp,
+  renderCard,
+  renderHeader,
+  renderKeyValues,
+  statusDot
+} from "../ui/theme.js";
+import { truncate } from "../utils/format.js";
+
+function assertOwner(userId, env) {
+  if (!isOwner(userId, env)) {
+    throw new Error("OWNER_ACCESS_DENIED");
+  }
+}
+
+export async function buildOwnerHomeView(userId, env = {}) {
+  assertOwner(userId, env);
+  const sys = getSystemState();
+  const settings = getSettings(env);
+  const aiOk = Boolean(env.GEMINI_API_KEY);
+  const cxOk = await checkProjectConfigured(env, "cxrner");
+  const pwOk = await checkProjectConfigured(env, "personal");
+
+  const text = [
+    renderHeader("OWNER PANEL", "Административный центр владельца (ID 881379104)"),
+    renderCard([
+      `${statusDot(true)} <b>Cloudflare Worker:</b> Online (${esc(env.APP_ENV || "production")})`,
+      `${statusDot(Boolean(env.TELEGRAM_BOT_TOKEN))} <b>Telegram API:</b> Активен`,
+      `${statusDot(aiOk)} <b>Gemini Core:</b> <code>${esc(settings.activeModel)}</code>`,
+      `${statusDot(cxOk)} <b>CXRNER DB:</b> ${cxOk ? "Настроена" : "Не подключена"}`,
+      `${statusDot(pwOk)} <b>Personal DB:</b> ${pwOk ? "Настроена" : "Сессионный режим"}`
+    ]),
+    renderCard([
+      renderKeyValues([
+        ["Всего апдейтов", String(sys.metrics.totalUpdates)],
+        ["AI-запросов", `${sys.metrics.aiRequests} (ошибок: ${sys.metrics.aiErrors})`],
+        ["Последний успех AI", formatTimestamp(sys.metrics.lastSuccessAt)],
+        ["Задержка AI", formatLatency(sys.metrics.lastAiLatencyMs)]
+      ])
+    ]),
+    "Выбери контур управления:"
+  ].join("\n");
+
+  return {
+    text,
+    replyMarkup: ownerPanelKeyboard()
+  };
+}
+
+export async function buildSystemOverviewView(userId, env = {}) {
+  assertOwner(userId, env);
+  const sys = getSystemState();
+  const settings = getSettings(env);
+  const cxOk = await checkProjectConfigured(env, "cxrner");
+  const pwOk = await checkProjectConfigured(env, "personal");
+
+  const text = [
+    renderHeader("System Overview", "Состояние инфраструктуры и телеметрия"),
+    renderCard([
+      renderKeyValues([
+        ["Telegram Bot", Boolean(env.TELEGRAM_BOT_TOKEN) ? "🟢 Подключён" : "🔴 Нет токена"],
+        ["Webhook Secret", Boolean(env.TELEGRAM_WEBHOOK_SECRET) ? "🟢 Защищён" : "🔴 Не задан"],
+        ["Gemini API", Boolean(env.GEMINI_API_KEY) ? `🟢 Настроен (<code>${esc(settings.activeModel)}</code>)` : "⚪ Не настроен"],
+        ["CXRNER DB", cxOk ? "🟢 Ключи загружены" : "⚪ Не настроена"],
+        ["Personal DB", pwOk ? "🟢 Ключи загружены" : "⚪ Не настроена"],
+        ["Cloudflare Edge", `🟢 Active · Запущен ${esc(formatTimestamp(sys.startedAt))}`]
+      ])
+    ]),
+    renderCard([
+      renderKeyValues([
+        ["Последний успешный запрос AI", esc(formatTimestamp(sys.metrics.lastSuccessAt))],
+        ["Последняя задержка AI", esc(formatLatency(sys.metrics.lastAiLatencyMs))],
+        ["Количество AI-запросов", String(sys.metrics.aiRequests)],
+        ["Количество ошибок AI", String(sys.metrics.aiErrors)],
+        ["Чтений / Записей БД", `${sys.metrics.dbReads} / ${sys.metrics.dbWrites}`],
+        ["Опубликовано постов", String(sys.metrics.publishedPosts)]
+      ])
+    ])
+  ].join("\n");
+
+  return {
+    text,
+    replyMarkup: inlineKeyboard([
+      [btn("🔄 Обновить сводку", "own:sys"), btn("🩺 Полная диагностика", "own:diag")],
+      navRow("own:home")
+    ])
+  };
+}
+
+export async function buildAiManagementView(userId, env = {}, extraBanner = "") {
+  assertOwner(userId, env);
+  const sys = getSystemState();
+  const settings = getSettings(env);
+
+  const lines = [
+    renderHeader("AI Management", "Управление Gemini, моделями и инструкциями"),
+    ...(extraBanner ? [extraBanner, ""] : []),
+    renderCard([
+      renderKeyValues([
+        ["Основная модель", `<code>${esc(settings.activeModel)}</code>`],
+        ["Резервная модель", `<code>${esc(settings.fallbackModel)}</code>`],
+        ["Температура", String(settings.temperature)],
+        ["Память диалога", settings.enableHistory ? "🟢 Вкл (до 12 реплик)" : "⚪ Выкл"],
+        ["Контекст БД", settings.enableDbContext ? "🟢 Выборочный" : "⚪ Выкл"],
+        ["Доп. контекст владельца", settings.customContextNote ? `🟢 Задан (${settings.customContextNote.length} симв.)` : "⚪ По умолчанию"],
+        ["Последняя задержка", esc(formatLatency(sys.metrics.lastAiLatencyMs))]
+      ])
+    ])
+  ];
+
+  return {
+    text: lines.join("\n"),
+    replyMarkup: inlineKeyboard([
+      [btn("🎛 Выбор модели", "own:ai:models"), btn("⚡ Тест Gemini и задержки", "own:ai:ping")],
+      [btn("📜 Системная инструкция", "own:ai:sysprompt"), btn("✏️ Настроить контекст", "own:ai:ctx")],
+      [btn("⚠️ История ошибок AI", "own:ai:errors"), btn("⚙️ Настройки AI", "set:home")],
+      navRow("own:home")
+    ])
+  };
+}
+
+export async function buildModelPickerView(userId, env = {}) {
+  assertOwner(userId, env);
+  const settings = getSettings(env);
+  const discovery = await listAvailableGeminiModels(env);
+  const models = discovery.models;
+
+  const modelRows = [];
+  for (let i = 0; i < models.length; i += 2) {
+    const pair = models.slice(i, i + 2).map((m) => {
+      const active = m === settings.activeModel ? "✅ " : "";
+      const safeName = m.slice(0, 42);
+      return btn(`${active}${safeName}`, `own:ai:setm:${safeName}`);
+    });
+    modelRows.push(pair);
+  }
+  modelRows.push(navRow("own:ai"));
+
+  const text = [
+    renderHeader("Выбор модели Gemini", discovery.live ? "Доступные модели API-ключа" : "Рекомендуемые бесплатные модели"),
+    `Текущая модель: <code>${esc(settings.activeModel)}</code>`,
+    `Резервная модель: <code>${esc(settings.fallbackModel)}</code>`,
+    discovery.error ? `\n<i>Примечание проверки списка: ${esc(discovery.error)}</i>` : "",
+    "\nВыбери активную модель для AI Assistant и студий:"
+  ].join("\n");
+
+  return { text, replyMarkup: inlineKeyboard(modelRows) };
+}
+
+export async function buildDatabaseManagementView(userId, env = {}, liveReport = null) {
+  assertOwner(userId, env);
+  const sys = getSystemState();
+  const cxConfigured = await checkProjectConfigured(env, "cxrner");
+  const pwConfigured = await checkProjectConfigured(env, "personal");
+
+  const lines = [
+    renderHeader("Database Management", "Изолированные адаптеры CXRNER DB и Personal DB"),
+    renderCard([
+      renderKeyValues([
+        ["CXRNER DB", cxConfigured ? "🟢 Настроена (Service Role)" : "⚪ Не настроена"],
+        ["Personal DB", pwConfigured ? "🟢 Настроена (Service Role)" : "⚪ Не настроена"],
+        ["Последняя синхронизация", esc(formatTimestamp(sys.metrics.lastDbSyncAt))],
+        ["Операций чтения / записи", `${sys.metrics.dbReads} / ${sys.metrics.dbWrites}`]
+      ])
+    ])
+  ];
+
+  if (liveReport) {
+    lines.push(liveReport);
+  }
+
+  return {
+    text: lines.join("\n"),
+    replyMarkup: inlineKeyboard([
+      [btn("🔍 Проверка чтения и таблиц", "own:db:read"), btn("✍️ Проверка записи", "own:cfm:dbwrite")],
+      [btn("🎵 Открыть CXRNER DB", "cx:home"), btn("👤 Personal Workspace", "pw:home")],
+      navRow("own:home")
+    ])
+  };
+}
+
+export async function buildBotManagementView(userId, env = {}, extraCard = "") {
+  assertOwner(userId, env);
+  const sys = getSystemState();
+  const settings = getSettings(env);
+  const usersArr = Array.from(sys.users.values());
+
+  const recentLines =
+    sys.recentEvents.length > 0
+      ? sys.recentEvents
+          .slice(0, 6)
+          .map((e) => `• <code>${esc(e.at.slice(11, 19))}</code> [${esc(e.type)}] ${esc(e.summary)}`)
+      : ["• Событий пока нет"];
+
+  const lines = [
+    renderHeader("Bot Management", "Пользователи, события, Webhook и безопасность"),
+    ...(extraCard ? [extraCard] : []),
+    renderCard([
+      renderKeyValues([
+        ["Уникальных пользователей", String(usersArr.length)],
+        ["Активных сессий в памяти", String(sys.sessions.size)],
+        ["Гостевой режим", settings.guestMode === "info" ? "🟢 Визитка лейбла" : "🔒 Строгий закрытый"],
+        ["Всего обработано апдейтов", String(sys.metrics.totalUpdates)]
+      ])
+    ]),
+    "<b>Последние системные события:</b>",
+    renderCard(recentLines)
+  ];
+
+  return {
+    text: lines.join("\n"),
+    replyMarkup: inlineKeyboard([
+      [btn("📡 Проверить Webhook", "own:bot:whinfo"), btn("🔄 Перепривязать Webhook", "own:cfm:whsync")],
+      [btn("👥 Пользователи", "own:bot:users"), btn("🛡 Гостевой режим", "own:bot:guest")],
+      [btn("🩺 Диагностика", "own:diag"), btn("🧹 Сброс кэша/логов", "own:cfm:reset")],
+      navRow("own:home")
+    ])
+  };
+}
+
+function buildConfirmationModal(actionKey, title, warningText, backTarget) {
+  return {
+    text: [
+      renderHeader("Подтверждение действия", title),
+      `⚠️ <b>Внимание:</b> ${warningText}`,
+      "",
+      "Подтверди выполнение операции:"
+    ].join("\n"),
+    replyMarkup: inlineKeyboard([
+      [btn("✅ Подтверждаю выполнение", `own:do:${actionKey}`)],
+      [btn("❌ Отмена", backTarget)]
+    ])
+  };
+}
+
+export async function handleOwnerCallback({ queryId, userId, chatId, messageId, data, env }) {
+  if (!isOwner(userId, env)) {
+    await answerCallbackQuery(env, queryId, "⛔ Доступ только для владельца.", true);
+    return;
+  }
+
+  if (data === "own:home") {
+    clearActiveFlow(userId);
+    navigateTo(userId, "own:home");
+    const view = await buildOwnerHomeView(userId, env);
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:sys") {
+    navigateTo(userId, "own:sys");
+    const view = await buildSystemOverviewView(userId, env);
+    await answerCallbackQuery(env, queryId, "Сводка обновлена");
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  // AI Management
+  if (data === "own:ai") {
+    clearActiveFlow(userId);
+    navigateTo(userId, "own:ai");
+    const view = await buildAiManagementView(userId, env);
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:ai:models") {
+    await answerCallbackQuery(env, queryId, "Запрашиваю список моделей…");
+    const view = await buildModelPickerView(userId, env);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data.startsWith("own:ai:setm:")) {
+    const chosen = data.slice("own:ai:setm:".length).trim();
+    if (chosen) {
+      updateSettings({ activeModel: chosen });
+      recordEvent("owner_ai_model", `Модель -> ${chosen}`, userId);
+    }
+    await answerCallbackQuery(env, queryId, `Модель: ${chosen}`);
+    const view = await buildAiManagementView(
+      userId,
+      env,
+      `✅ Активная модель переключена на <code>${esc(chosen)}</code>.`
+    );
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:ai:ping") {
+    await answerCallbackQuery(env, queryId, "Тестирую Gemini API…");
+    const res = await testGeminiPing(env);
+    const banner = res.ok
+      ? renderCard([
+          `🟢 <b>Gemini ответил успешно!</b>`,
+          `▫️ Модель: <code>${esc(res.model)}</code>`,
+          `▫️ Задержка: <b>${esc(formatLatency(res.latencyMs))}</b>`,
+          `▫️ Ответ: <code>${esc(truncate(res.reply, 60))}</code>`
+        ])
+      : renderCard([
+          `🔴 <b>Ошибка проверки Gemini</b>`,
+          `▫️ Модель: <code>${esc(res.model)}</code>`,
+          `▫️ Задержка: ${esc(formatLatency(res.latencyMs))}`,
+          `▫️ Причина: ${esc(truncate(res.error, 140))}`
+        ]);
+    const view = await buildAiManagementView(userId, env, banner);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:ai:sysprompt") {
+    const sysPrompt = getEffectiveSystemInstruction(env);
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [
+        renderHeader("Системная инструкция AI", "Текущие правила модели CXRNER CENTRAL"),
+        renderCard([esc(truncate(sysPrompt, 2800))])
+      ].join("\n"),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("✏️ Изменить доп. контекст", "own:ai:ctx")],
+          navRow("own:ai")
+        ])
+      }
+    );
+    return;
+  }
+
+  if (data === "own:ai:ctx") {
+    setActiveFlow(userId, { type: "owner_ai_context" });
+    await answerCallbackQuery(env, queryId, "Введи контекст");
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [
+        renderHeader("Настройка контекста AI", "Дополнительные указания для ассистента"),
+        "Отправь следующим сообщением актуальный фокус лейбла (например: приоритетные релизы недели, тон ответов, текущие задачи).",
+        "",
+        "Отправь <code>-</code>, чтобы очистить дополнительный контекст."
+      ].join("\n"),
+      { replyMarkup: inlineKeyboard([navRow("own:ai")]) }
+    );
+    return;
+  }
+
+  if (data === "own:ai:errors") {
+    const errs = getSystemState().recentErrors;
+    const errLines =
+      errs.length > 0
+        ? errs
+            .slice(0, 8)
+            .map(
+              (e) =>
+                `• <code>${esc(e.at.slice(11, 19))}</code> [${esc(e.source)}] ${e.model ? `(${esc(e.model)}) ` : ""}${esc(e.message)}`
+            )
+        : ["🟢 Ошибок за текущую сессию не зафиксировано."];
+
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [renderHeader("История ошибок", "Последние сбои API (без секретов)"), renderCard(errLines)].join("\n"),
+      { replyMarkup: inlineKeyboard([navRow("own:ai")]) }
+    );
+    return;
+  }
+
+  // Database Management
+  if (data === "own:db") {
+    navigateTo(userId, "own:db");
+    const view = await buildDatabaseManagementView(userId, env);
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:db:read") {
+    await answerCallbackQuery(env, queryId, "Проверяю базы Supabase…");
+    const [cxPing, pwPing] = await Promise.all([
+      pingDatabase(env, "cxrner", [
+        "cxrner_public_releases",
+        "cxrner_forms",
+        "cxrner_artist_profiles",
+        "cxrner_telegram_profiles",
+        "smart_links"
+      ]),
+      pingDatabase(env, "personal", ["personal_items", "central_audit_log"])
+    ]);
+
+    const formatDbBlock = (title, res) => {
+      if (!res.configured) return `⚪ <b>${title}:</b> не настроена в Cloudflare Secrets`;
+      if (!res.reachable) return `🔴 <b>${title}:</b> недоступна (${esc(res.error)})`;
+      const tblLines = (res.tableStats || []).map((t) =>
+        t.ok ? `  ▫️ <code>${esc(t.table)}</code>: <b>${t.count}</b> зап.` : `  ▫️ <code>${esc(t.table)}</code>: нет таблицы / закрыта`
+      );
+      return [
+        `🟢 <b>${title}:</b> чтение OK (${esc(formatLatency(res.latencyMs))})`,
+        ...tblLines
+      ].join("\n");
+    };
+
+    const report = renderCard([
+      formatDbBlock("CXRNER DB", cxPing),
+      "",
+      formatDbBlock("Personal DB", pwPing)
+    ]);
+
+    const view = await buildDatabaseManagementView(userId, env, report);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  // Bot Management
+  if (data === "own:bot") {
+    navigateTo(userId, "own:bot");
+    const view = await buildBotManagementView(userId, env);
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:bot:guest") {
+    const current = getSettings(env).guestMode;
+    const next = current === "info" ? "strict" : "info";
+    updateSettings({ guestMode: next });
+    await answerCallbackQuery(env, queryId, `Гостевой режим: ${next}`);
+    const view = await buildBotManagementView(userId, env);
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:bot:users") {
+    const users = Array.from(getSystemState().users.values()).slice(0, 15);
+    const uLines =
+      users.length > 0
+        ? users.map(
+            (u) =>
+              `• <code>${esc(u.id)}</code> ${u.username ? `@${esc(u.username)}` : esc(u.firstName)} — ${u.interactions} действ.`
+          )
+        : ["• Пока нет записей"];
+
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      [renderHeader("Статистика пользователей", "Активность в текущей сессии Worker"), renderCard(uLines)].join("\n"),
+      { replyMarkup: inlineKeyboard([navRow("own:bot")]) }
+    );
+    return;
+  }
+
+  if (data === "own:bot:whinfo") {
+    await answerCallbackQuery(env, queryId, "Запрашиваю getWebhookInfo…");
+    try {
+      const info = await getWebhookInfo(env);
+      const allowed = Array.isArray(info.allowed_updates) && info.allowed_updates.length
+        ? info.allowed_updates.join(", ")
+        : "по умолчанию (все основные)";
+      const card = renderCard([
+        `🟢 <b>Webhook статус получен</b>`,
+        `▫️ URL: <code>${esc(info.url || "не установлен")}</code>`,
+        `▫️ Очередь апдейтов: <b>${info.pending_update_count ?? 0}</b>`,
+        `▫️ Типы апдейтов: <code>${esc(allowed)}</code>`,
+        ...(info.last_error_message
+          ? [`▫️ Последняя ошибка Telegram: ${esc(truncate(info.last_error_message, 120))}`]
+          : ["▫️ Ошибок доставки Telegram: нет"])
+      ]);
+      const view = await buildBotManagementView(userId, env, card);
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    } catch (err) {
+      const view = await buildBotManagementView(
+        userId,
+        env,
+        renderCard([`🔴 Не удалось получить статус Webhook: ${esc(truncate(err?.message, 120))}`])
+      );
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    }
+    return;
+  }
+
+  // Full Live Diagnostics
+  if (data === "own:diag") {
+    await answerCallbackQuery(env, queryId, "Запускаю полную диагностику…");
+    const [aiPing, cxPing, pwPing, wh] = await Promise.all([
+      testGeminiPing(env),
+      pingDatabase(env, "cxrner", ["cxrner_forms"]),
+      pingDatabase(env, "personal", ["personal_items"]),
+      getWebhookInfo(env).catch((e) => ({ error: e?.message || "ошибка" }))
+    ]);
+
+    const diagText = [
+      renderHeader("Полная диагностика", "Реальная проверка отклика всех интеграций"),
+      renderCard([
+        `🟢 <b>Telegram API:</b> OK ${wh?.url ? `(очередь: ${wh.pending_update_count ?? 0})` : ""}`,
+        aiPing.ok
+          ? `🟢 <b>Gemini (${esc(aiPing.model)}):</b> OK за ${esc(formatLatency(aiPing.latencyMs))}`
+          : `🔴 <b>Gemini:</b> ${esc(truncate(aiPing.error, 90))}`,
+        cxPing.reachable
+          ? `🟢 <b>CXRNER DB:</b> OK за ${esc(formatLatency(cxPing.latencyMs))}`
+          : `${cxPing.configured ? "🔴" : "⚪"} <b>CXRNER DB:</b> ${esc(cxPing.error)}`,
+        pwPing.reachable
+          ? `🟢 <b>Personal DB:</b> OK за ${esc(formatLatency(pwPing.latencyMs))}`
+          : `${pwPing.configured ? "🔴" : "⚪"} <b>Personal DB:</b> ${esc(pwPing.error)}`
+      ])
+    ].join("\n");
+
+    await editMessageText(env, chatId, messageId, diagText, {
+      replyMarkup: inlineKeyboard([[btn("🔄 Повторить тест", "own:diag")], navRow("own:home")])
+    });
+    return;
+  }
+
+  // Confirmation modals for sensitive actions
+  if (data === "own:cfm:whsync") {
+    const modal = buildConfirmationModal(
+      "whsync",
+      "Обновление Telegram Webhook",
+      "Webhook будет перепривязан с поддержкой message, callback_query и edited_message без удаления очереди.",
+      "own:bot"
+    );
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, modal.text, { replyMarkup: modal.replyMarkup });
+    return;
+  }
+
+  if (data === "own:cfm:dbwrite") {
+    const modal = buildConfirmationModal(
+      "dbwrite",
+      "Тестовая запись в аудит-лог БД",
+      "Будет создана диагностическая запись аудита в подключённых базах для проверки прав записи Service Role.",
+      "own:db"
+    );
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, modal.text, { replyMarkup: modal.replyMarkup });
+    return;
+  }
+
+  if (data === "own:cfm:reset") {
+    const modal = buildConfirmationModal(
+      "reset",
+      "Очистка оперативных логов и истории ошибок",
+      "Журнал ошибок, системных событий и дополнительная инструкция AI в памяти Worker будут сброшены.",
+      "own:bot"
+    );
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(env, chatId, messageId, modal.text, { replyMarkup: modal.replyMarkup });
+    return;
+  }
+
+  // Confirmed executions
+  if (data === "own:do:whsync") {
+    try {
+      const info = await getWebhookInfo(env);
+      const targetUrl =
+        info?.url || "https://central.kazumaiq-music.workers.dev/telegram/webhook";
+      await registerWebhook(env, targetUrl);
+      recordEvent("owner_webhook_sync", "Webhook re-registered with callback_query", userId);
+      await answerCallbackQuery(env, queryId, "✅ Webhook обновлён");
+      const view = await buildBotManagementView(
+        userId,
+        env,
+        renderCard([`🟢 <b>Webhook успешно обновлён!</b>\nURL: <code>${esc(targetUrl)}</code>`])
+      );
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    } catch (err) {
+      await answerCallbackQuery(env, queryId, "Ошибка обновления", true);
+      const view = await buildBotManagementView(
+        userId,
+        env,
+        renderCard([`🔴 Ошибка обновления Webhook: ${esc(truncate(err?.message, 120))}`])
+      );
+      await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    }
+    return;
+  }
+
+  if (data === "own:do:dbwrite") {
+    const results = [];
+    if (await checkProjectConfigured(env, "cxrner")) {
+      try {
+        await insertRow(env, "cxrner", "cxrner_admin_audit_log", {
+          admin_id: String(userId),
+          action_type: "central_write_check",
+          target_type: "diagnostics",
+          target_id: "central_2_0",
+          details: { source: "cxrner_central", ok: true }
+        });
+        results.push("🟢 <b>CXRNER DB:</b> запись в <code>cxrner_admin_audit_log</code> успешна");
+      } catch (err) {
+        results.push(`🟡 <b>CXRNER DB:</b> ${esc(truncate(err?.message, 110))}`);
+      }
+    } else {
+      results.push("⚪ <b>CXRNER DB:</b> не настроена");
+    }
+
+    if (await checkProjectConfigured(env, "personal")) {
+      try {
+        await insertRow(env, "personal", "central_audit_log", {
+          actor_id: String(userId),
+          event_type: "central_write_check",
+          payload: { ok: true }
+        });
+        results.push("🟢 <b>Personal DB:</b> запись в <code>central_audit_log</code> успешна");
+      } catch (err) {
+        results.push(`🟡 <b>Personal DB:</b> выполни SQL-миграцию личной БД (${esc(truncate(err?.message, 80))})`);
+      }
+    } else {
+      results.push("⚪ <b>Personal DB:</b> не настроена");
+    }
+
+    recordEvent("owner_db_write_test", "Checked DB write access", userId);
+    await answerCallbackQuery(env, queryId, "Проверка записи завершена");
+    const view = await buildDatabaseManagementView(userId, env, renderCard(results));
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+    return;
+  }
+
+  if (data === "own:do:reset") {
+    const sys = getSystemState();
+    sys.recentErrors = [];
+    sys.recentEvents = [];
+    updateSettings({ customContextNote: "" });
+    recordEvent("owner_reset", "Cleared logs & custom AI context", userId);
+    await answerCallbackQuery(env, queryId, "✅ Очищено");
+    const view = await buildBotManagementView(
+      userId,
+      env,
+      renderCard(["🟢 <b>Журналы ошибок и пользовательский контекст очищены.</b>"])
+    );
+    await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
+  }
+}
+
+handleOwnerCallback.renderScreen = async (screenName, userId, env) => {
+  if (screenName === "own:sys") return buildSystemOverviewView(userId, env);
+  if (screenName === "own:ai") return buildAiManagementView(userId, env);
+  if (screenName === "own:db") return buildDatabaseManagementView(userId, env);
+  if (screenName === "own:bot") return buildBotManagementView(userId, env);
+  return buildOwnerHomeView(userId, env);
+};
+
+export async function handleOwnerContextFlow({ userId, chatId, text, env, sendMessageFn }) {
+  if (!isOwner(userId, env)) return;
+  const trimmed = text.trim();
+  if (trimmed === "-") {
+    updateSettings({ customContextNote: "" });
+    clearActiveFlow(userId);
+    await sendMessageFn(env, chatId, "⚪ Дополнительный контекст AI очищен.", {
+      replyMarkup: inlineKeyboard([navRow("own:ai")])
+    });
+    return;
+  }
+
+  updateSettings({ customContextNote: truncate(trimmed, 1200) });
+  clearActiveFlow(userId);
+  recordEvent("owner_ai_ctx_set", `Updated custom context (${trimmed.length} chars)`, userId);
+  await sendMessageFn(
+    env,
+    chatId,
+    "✅ <b>Дополнительный контекст AI сохранён.</b>\nОн будет автоматически учитываться во всех диалогах и генерациях.",
+    { replyMarkup: inlineKeyboard([navRow("own:ai")]) }
+  );
+}
