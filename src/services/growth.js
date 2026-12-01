@@ -19,6 +19,7 @@ import {
 import { answerCallbackQuery, editMessageText, sendChatAction } from "../telegram/api.js";
 import { btn, growthHubKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { esc, renderCard, renderHeader } from "../ui/theme.js";
+import { formatAiAnswerHtml } from "./editorial.js";
 import { generateShortId } from "../utils/format.js";
 
 const GROWTH_DIRECTOR_PROMPT = buildBrandVoiceSystemPrompt(
@@ -344,7 +345,7 @@ export async function handleGrowthCallback({ queryId, userId, chatId, messageId,
       env,
       chatId,
       messageId,
-      [renderHeader(sc.title, "Growth Engine · Рекомендации"), esc(output)].join("\n\n"),
+      [renderHeader(sc.title, "Growth Engine · Рекомендации"), formatAiAnswerHtml(output)].join("\n\n"),
       {
         replyMarkup: inlineKeyboard([
           [btn("🔄 Ещё идеи", data), btn("📝 Создать пост", "cs:home")],
@@ -394,7 +395,7 @@ export async function handleGrowthCustomFlow({ userId, chatId, text, env, sendMe
     env,
     chatId,
     waitMsg?.result?.message_id,
-    [renderHeader("Решение директора по росту", "CXRNER Growth Engine"), esc(answer)].join("\n\n"),
+    [renderHeader("Решение директора по росту", "CXRNER Growth Engine"), formatAiAnswerHtml(answer)].join("\n\n"),
     {
       replyMarkup: inlineKeyboard([
         [btn("🎯 Новый запрос", "gr:custom"), btn("📝 В Content Studio", "cs:home")],

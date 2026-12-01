@@ -22,6 +22,8 @@ import { consumeSectionHint } from "../ui/hints.js";
 import { esc, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { generateShortId, truncate } from "../utils/format.js";
 
+import { formatAiAnswerHtml } from "./editorial.js";
+
 export const PERSONAL_CATEGORIES = {
   projects: { icon: "🗂", title: "Проекты" },
   tasks: { icon: "✅", title: "Задачи" },
@@ -707,7 +709,7 @@ export async function handlePersonalCallback({ queryId, userId, chatId, messageI
       env,
       chatId,
       messageId,
-      [renderHeader("AI-планировщик", "Приоритизация личных задач"), esc(answer)].join("\n\n"),
+      [renderHeader("AI-планировщик", "Приоритизация личных задач"), formatAiAnswerHtml(answer)].join("\n\n"),
       { replyMarkup: inlineKeyboard([[btn("🔄 Пересобрать план", "pw:aiplan")], navRow("pw:home")]) }
     );
   }

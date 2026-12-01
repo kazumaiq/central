@@ -59,6 +59,7 @@ import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
 import { answerNoderaPrompt } from "./services/nodera-ai.js";
 import { formatAiAnswerHtml } from "./services/editorial.js";
+import { loadActiveFlowDurable, syncActiveFlowDurable } from "./db/draft-persistence.js";
 import { resolveWorkspaceContext } from "./core/context.js";
 import {
   handleWorkspaceCallback,
@@ -210,12 +211,13 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   touchUser(from);
   await hydrateOwnerStateFromD1(userId, env);
 
-  // Detect forwarded channel messages & recover durable multi-tenant channel-add flow across Worker isolates
+  // Detect forwarded channel messages & recover durable activeFlow across Worker isolates
   let activeFlow = getActiveFlow(userId);
   const forwardedChat = message?.forward_origin?.chat || message?.forward_from_chat;
-  if (!activeFlow && isMultiTenantActive(env)) {
-    const rawMsgText = String(message?.text || message?.caption || "").trim();
-    if (!rawMsgText.startsWith("/")) {
+  const rawMsgText = String(message?.text || message?.caption || "").trim();
+  if (!activeFlow && !rawMsgText.startsWith("/")) {
+    activeFlow = await loadActiveFlowDurable(env, userId);
+    if (!activeFlow && isMultiTenantActive(env)) {
       activeFlow = await recoverPendingWorkspaceChannelFlow(userId, env);
     }
   }
@@ -443,6 +445,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   if (activeFlow && !cmd && flowHandlers.has(activeFlow.type)) {
     const handler = flowHandlers.get(activeFlow.type);
     await handler({ userId, chatId, text, flow: activeFlow, env });
+    await syncActiveFlowDurable(env, userId, getActiveFlow(userId));
     return;
   }
 

@@ -364,3 +364,110 @@ export async function listDraftsDurable(env = {}, userId = "", limit = 10) {
     .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
     .slice(0, limit);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Universal Cross-Isolate Active Flow Persistence                            */
+/* -------------------------------------------------------------------------- */
+
+const FLOW_KEY_PREFIX = "flow:";
+const FLOW_TTL_MS = 25 * 60 * 1000;
+
+function flowKey(userId) {
+  return `${FLOW_KEY_PREFIX}${String(userId || "").trim()}`;
+}
+
+export async function syncActiveFlowDurable(env = {}, userId = "", flow = null) {
+  const uid = String(userId || "").trim();
+  if (!uid) return;
+  const key = flowKey(uid);
+  const ts = new Date().toISOString();
+
+  if (!flow) {
+    const ops = [];
+    if (isNoderaDbAvailable(env)) {
+      ops.push(env.NODERA_DB.prepare("DELETE FROM system_settings WHERE key = ?").bind(key).run().catch(() => {}));
+    }
+    if (isD1Bound(env) && isOwner(uid, env)) {
+      ops.push(
+        env.PERSONAL_DB.prepare("DELETE FROM personal_settings WHERE owner_id = ? AND key = ?")
+          .bind(uid, key)
+          .run()
+          .catch(() => {})
+      );
+    }
+    if (ops.length > 0) await Promise.all(ops);
+    return;
+  }
+
+  const payload = JSON.stringify({ ...flow, updatedAt: Date.now() });
+  const ops = [];
+  if (isNoderaDbAvailable(env)) {
+    ops.push(
+      env.NODERA_DB.prepare(
+        `INSERT INTO system_settings (key, value_json, updated_by, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_by = excluded.updated_by,
+           updated_at = excluded.updated_at`
+      )
+        .bind(key, payload, uid, ts)
+        .run()
+        .catch(() => {})
+    );
+  }
+  if (isD1Bound(env) && isOwner(uid, env)) {
+    ops.push(
+      env.PERSONAL_DB.prepare(
+        `INSERT INTO personal_settings (owner_id, key, value, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(owner_id, key) DO UPDATE SET
+           value = excluded.value,
+           updated_at = excluded.updated_at`
+      )
+        .bind(uid, key, payload, ts)
+        .run()
+        .catch(() => {})
+    );
+  }
+  if (ops.length > 0) await Promise.all(ops);
+}
+
+export async function loadActiveFlowDurable(env = {}, userId = "") {
+  const uid = String(userId || "").trim();
+  if (!uid) return null;
+  const key = flowKey(uid);
+  let raw = null;
+
+  if (isNoderaDbAvailable(env)) {
+    try {
+      const row = await env.NODERA_DB.prepare("SELECT value_json FROM system_settings WHERE key = ?").bind(key).first();
+      if (row?.value_json) raw = row.value_json;
+    } catch {
+      // ignore
+    }
+  }
+  if (!raw && isD1Bound(env) && isOwner(uid, env)) {
+    try {
+      const row = await env.PERSONAL_DB.prepare("SELECT value FROM personal_settings WHERE owner_id = ? AND key = ?")
+        .bind(uid, key)
+        .first();
+      if (row?.value) raw = row.value;
+    } catch {
+      // ignore
+    }
+  }
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed?.type) return null;
+    if (parsed.updatedAt && Date.now() - Number(parsed.updatedAt) > FLOW_TTL_MS) {
+      await syncActiveFlowDurable(env, uid, null);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}

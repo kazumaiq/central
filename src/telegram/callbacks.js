@@ -9,9 +9,11 @@ import {
   hydrateOwnerStateFromD1,
   syncOwnerSettingsToD1
 } from "../db/personal-d1-service.js";
+import { syncActiveFlowDurable } from "../db/draft-persistence.js";
 import {
   clearActiveFlow,
   clearChatHistory,
+  getActiveFlow,
   getSettings,
   navigateTo,
   popNavigation,
@@ -239,6 +241,7 @@ export async function handleCallbackQuery(callbackQuery, env) {
   for (const { prefix, handler } of prefixHandlers) {
     if (data.startsWith(prefix)) {
       await handler({ callbackQuery, queryId, userId, chatId, messageId, data, env });
+      await syncActiveFlowDurable(env, userId, getActiveFlow(userId));
       return;
     }
   }
