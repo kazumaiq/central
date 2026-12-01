@@ -10,8 +10,8 @@
 
 import { resolveWorkspaceContext } from "../core/context.js";
 import { approveWorkspacePublication, createWorkspaceDraft, executeApprovedPublication } from "../core/publishing.js";
+import { loadDraftDurable, persistDraftDurable } from "../db/draft-persistence.js";
 import { consumeIdempotencyKey } from "../security/access.js";
-import { getDraft, saveDraft } from "../state/store.js";
 import { answerCallbackQuery, editMessageText, formatTelegramChannelError } from "../telegram/api.js";
 import { btn, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { esc, renderCard, renderHeader, renderKeyValues } from "../ui/theme.js";
@@ -136,7 +136,7 @@ export async function buildTenantHistoryView(ctx) {
   };
 }
 
-export async function handleTenantPublishCallback({ queryId, userId, chatId, messageId, data, env }) {
+export async function handleTenantPublishCallback({ callbackQuery, queryId, userId, chatId, messageId, data, env }) {
   const ctx = await resolveWorkspaceContext(env, { id: userId });
 
   if (!ctx?.workspace || !ctx.repo) {
@@ -157,7 +157,10 @@ export async function handleTenantPublishCallback({ queryId, userId, chatId, mes
   const draftId = action === "go" ? rest[0] : rest[1];
   const channelId = action === "go" ? null : rest[0];
 
-  const draft = getDraft(draftId);
+  const draft = await loadDraftDurable(env, draftId, {
+    userId,
+    fallbackMessage: callbackQuery?.message || null
+  });
   if (!draft || !ownDraft(userId, draft)) {
     await showExpiredDraft(env, queryId, chatId, messageId);
     return;
@@ -266,7 +269,7 @@ export async function handleTenantPublishCallback({ queryId, userId, chatId, mes
         return;
       }
 
-      saveDraft({ ...draft, status: "published" });
+      await persistDraftDurable(env, { ...draft, status: "published" });
       await editMessageText(
         env,
         chatId,

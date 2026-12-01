@@ -85,6 +85,7 @@ import {
 import { consumeSectionHint } from "../ui/hints.js";
 import { esc, renderCard, renderErrorCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { generateShortId, stripHtml, truncate } from "../utils/format.js";
+import { deleteDraftDurable, listDraftsDurable, loadDraftDurable, persistDraftDurable } from "../db/draft-persistence.js";
 import { handleTenantPublishCallback } from "./tenant-publish.js";
 
 // Backward-compatible alias + full 16 formats registry
@@ -427,7 +428,7 @@ export function buildCategoryFormatsView(categoryId, { isNoderaTenant = false } 
 
 export async function buildContentHomeView(userId, env = {}) {
   const nodera = isNoderaCustomer(userId, env);
-  const drafts = listDraftsForUser(userId);
+  const drafts = await listDraftsDurable(env, userId, 20);
   const hint = consumeSectionHint(userId, "content", env);
 
   if (nodera) {
@@ -560,7 +561,7 @@ export async function resolveDraftTargetChannel(draft, userId, env = {}) {
 
 export async function buildChannelSelectionView(userId, env = {}, draftId = null, banner = "") {
   const channels = await listChannels(env, userId);
-  const draft = draftId ? getDraft(draftId) : null;
+  const draft = draftId ? await loadDraftDurable(env, draftId, { userId }) : null;
   const currentTarget = draft
     ? await resolveDraftTargetChannel(draft, userId, env)
     : await getDefaultChannel(env, userId);
@@ -827,11 +828,11 @@ async function runEditProposal({ draft, instruction, displayInstruction, forced 
   const resetMode = fresh.editMode === "full" ? { editMode: "auto" } : {};
 
   if (!result.ok) {
-    saveDraft({ ...fresh, ...resetMode, pendingEdit: null });
+    await persistDraftDurable(env, { ...fresh, ...resetMode, pendingEdit: null });
     return buildEditorHomeView(getDraft(fresh.id), `⚠️ ${result.reason}`);
   }
   if (result.changes.length === 0) {
-    saveDraft({ ...fresh, ...resetMode, pendingEdit: null });
+    await persistDraftDurable(env, { ...fresh, ...resetMode, pendingEdit: null });
     return buildEditorHomeView(getDraft(fresh.id), `ℹ️ ${result.notes.join(" ")}`);
   }
 
@@ -850,7 +851,7 @@ async function runEditProposal({ draft, instruction, displayInstruction, forced 
     createdAt: new Date().toISOString()
   };
   // Keep draft.text untouched; remember the baseline so stale proposals can be detected.
-  const saved = saveDraft({
+  const saved = await persistDraftDurable(env, {
     ...fresh,
     ...resetMode,
     originalText: fresh.originalText || pe.baseText,
@@ -1012,7 +1013,7 @@ export async function handleIncomingMusicLinks({
     });
 
     const firstCover = metas.find((m) => m.coverUrl)?.coverUrl || "";
-    const draft = saveDraft({
+    const draft = await persistDraftDurable(env, {
       id: generateShortId("dr"),
       ownerId: String(userId),
       templateKey: "friday_drop",
@@ -1090,7 +1091,7 @@ export async function handleIncomingMusicLinks({
     userId
   });
 
-  const draft = saveDraft({
+  const draft = await persistDraftDurable(env, {
     id: generateShortId("dr"),
     ownerId: String(userId),
     templateKey: formatKey,
@@ -1127,9 +1128,9 @@ function parseChannelAndDraftId(rawSuffix = "") {
   };
 }
 
-export async function handleContentCallback({ queryId, userId, chatId, messageId, data, env }) {
+export async function handleContentCallback({ callbackQuery, queryId, userId, chatId, messageId, data, env }) {
   if (data === "cs:th" || data.startsWith("cs:tp:")) {
-    await handleTenantPublishCallback({ queryId, userId, chatId, messageId, data, env });
+    await handleTenantPublishCallback({ callbackQuery, queryId, userId, chatId, messageId, data, env });
     return;
   }
 
@@ -1189,7 +1190,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:ch:sel:")) {
     const draftId = data.slice("cs:ch:sel:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1202,7 +1203,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:ch:pick:")) {
     const { explicitChannelKey, draftId } = parseChannelAndDraftId(data.slice("cs:ch:pick:".length));
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft || !explicitChannelKey) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1226,7 +1227,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
 
-    const updated = saveDraft({
+    const updated = await persistDraftDurable(env, {
       ...draft,
       targetChannelKey: channel.id,
       channelLocked: true,
@@ -1254,12 +1255,12 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
     const draftId = data.slice("cs:ch:prom:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
     }
-    saveDraft({
+    await persistDraftDurable(env, {
       ...draft,
       targetChannelKey: "main",
       channelLocked: true,
@@ -1347,7 +1348,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     });
 
     const firstCover = basket.find((i) => i.coverUrl)?.coverUrl || "";
-    const draft = saveDraft({
+    const draft = await persistDraftDurable(env, {
       id: generateShortId("dr"),
       ownerId: String(userId),
       templateKey: "friday_drop",
@@ -1416,7 +1417,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data === "cs:drafts") {
     const nodera = isNoderaCustomer(userId, env);
-    const drafts = listDraftsForUser(userId).slice(0, 7);
+    const drafts = (await listDraftsDurable(env, userId, 10)).slice(0, 7);
     const rows = drafts.map((d) => {
       const tpl = resolveFormat(d.templateKey, nodera);
       return [btn(`${tpl.icon} ${truncate(stripHtml(d.text).replace(/\s+/g, " "), 28)}`, `cs:prv:${d.id}`)];
@@ -1539,7 +1540,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       userId
     });
 
-    const draft = saveDraft({
+    const draft = await persistDraftDurable(env, {
       id: generateShortId("dr"),
       ownerId: String(userId),
       templateKey: normKey,
@@ -1559,7 +1560,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:prv:")) {
     const draftId = data.slice("cs:prv:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик устарел или удалён", true);
       const view = await buildContentHomeView(userId, env);
@@ -1599,7 +1600,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:dsn:")) {
     const draftId = data.slice("cs:dsn:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1614,12 +1615,13 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     const parts = data.split(":");
     const idx = Number(parts[2]) || 0;
     const draftId = parts.slice(3).join(":");
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
     }
     const updated = applyHeadlineChoice(draft, idx);
+    await persistDraftDurable(env, updated);
     await answerCallbackQuery(env, queryId, `Выбран заголовок #${idx + 1}`);
     const view = await buildDraftPreviewScreen(updated, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
@@ -1628,7 +1630,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:img:")) {
     const draftId = data.slice("cs:img:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1658,12 +1660,12 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:imgrm:")) {
     const draftId = data.slice("cs:imgrm:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
     }
-    const updated = saveDraft({ ...draft, coverUrl: "", photoFileId: "" });
+    const updated = await persistDraftDurable(env, { ...draft, coverUrl: "", photoFileId: "" });
     await answerCallbackQuery(env, queryId, "Обложка убрана");
     const view = await buildDraftPreviewScreen(updated, userId, env);
     await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
@@ -1672,7 +1674,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:lnk:")) {
     const draftId = data.slice("cs:lnk:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1699,7 +1701,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
   if (data.startsWith("cs:ed:")) {
     const rest = data.slice("cs:ed:".length);
     const [action, ...parts] = rest.split(":");
-    const draft = getDraft(parts[parts.length - 1]);
+    const draft = await loadDraftDurable(env, parts[parts.length - 1], { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1735,7 +1737,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     if (action === "mode") {
       const chosen = parts[0];
       const next = ["local", "style", "full", "auto"].includes(chosen) ? chosen : "auto";
-      const updated = saveDraft({ ...draft, editMode: next });
+      const updated = await persistDraftDurable(env, { ...draft, editMode: next });
       await answerCallbackQuery(env, queryId, `Режим: ${EDIT_MODE_LABELS[next] || "авто (LOCAL PATCH)"}`);
       const view = buildEditorHomeView(updated);
       await editMessageText(env, chatId, messageId, view.text, { replyMarkup: view.replyMarkup });
@@ -1749,7 +1751,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         await answerCallbackQuery(env, queryId, "Нечего откатывать", true);
         return;
       }
-      const restored = saveDraft({
+      const restored = await persistDraftDurable(env, {
         ...draft,
         text: last.text,
         history,
@@ -1772,7 +1774,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       }
       if (pe.baseText !== sanitizeTelegramHtml(draft.text || "")) {
         await answerCallbackQuery(env, queryId, "Черновик изменился — повтори правку", true);
-        saveDraft({ ...draft, pendingEdit: null });
+        await persistDraftDurable(env, { ...draft, pendingEdit: null });
         return;
       }
       const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
@@ -1781,7 +1783,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         await answerCallbackQuery(env, queryId, `⛔ ${check.errors[0]}`.slice(0, 190), true);
         return;
       }
-      const accepted = saveDraft({
+      const accepted = await persistDraftDurable(env, {
         ...draft,
         originalText: draft.originalText || draft.text,
         history: pushDraftHistory(draft, pe),
@@ -1805,7 +1807,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     if (action === "can") {
-      saveDraft({ ...draft, pendingEdit: null });
+      await persistDraftDurable(env, { ...draft, pendingEdit: null });
       setActiveFlow(userId, { type: "content_edit", draftId: draft.id });
       await answerCallbackQuery(env, queryId, "↩️ Правки отменены");
       const view = buildEditorHomeView({ ...draft, pendingEdit: null }, "↩️ Правки отменены, черновик не изменён.");
@@ -1918,7 +1920,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:edt:")) {
     const draftId = data.slice("cs:edt:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1933,7 +1935,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:reg:")) {
     const draftId = data.slice("cs:reg:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1957,7 +1959,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       userId
     });
 
-    const updated = saveDraft({
+    const updated = await persistDraftDurable(env, {
       ...draft,
       headlines: generated.headlines,
       text: generated.postHtml,
@@ -1972,7 +1974,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:cpy:")) {
     const draftId = data.slice("cs:cpy:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -1989,7 +1991,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:del:ask:")) {
     const draftId = data.slice("cs:del:ask:".length);
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик уже удалён", true);
       const view = await buildContentHomeView(userId, env);
@@ -2022,7 +2024,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
 
   if (data.startsWith("cs:del:")) {
     const draftId = data.slice("cs:del:".length);
-    deleteDraft(draftId);
+    await deleteDraftDurable(env, draftId, userId);
     clearActiveFlow(userId);
     await answerCallbackQuery(env, queryId, "❌ Публикация отменена");
     const view = await buildContentHomeView(userId, env);
@@ -2038,7 +2040,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     const { explicitChannelKey, draftId } = parseChannelAndDraftId(data.slice("cs:pub:ask:".length));
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -2122,7 +2124,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     // Lock pending confirmation strictly to this exact channel & chatId
-    saveDraft({
+    await persistDraftDurable(env, {
       ...draft,
       targetChannelKey: requestedChannel.id,
       pendingConfirmChannelKey: requestedChannel.id,
@@ -2174,7 +2176,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
     }
 
     const { explicitChannelKey, draftId } = parseChannelAndDraftId(data.slice("cs:pub:ok:".length));
-    const draft = getDraft(draftId);
+    const draft = await loadDraftDurable(env, draftId, { userId, fallbackMessage: callbackQuery?.message || null });
     if (!draft) {
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
@@ -2301,7 +2303,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
         lastError: ""
       });
 
-      saveDraft({
+      await persistDraftDurable(env, {
         ...draft,
         status: isTestChannel ? "tested" : "published",
         postUrl: postUrl || draft.postUrl || null,
@@ -2487,7 +2489,7 @@ export async function handleContentBriefFlow({ userId, chatId, text, flow, env, 
     userId
   });
 
-  const draft = saveDraft({
+  const draft = await persistDraftDurable(env, {
     id: generateShortId("dr"),
     ownerId: String(userId),
     templateKey,
@@ -2533,7 +2535,7 @@ export async function handleContentMissingMetaFlow({ userId, chatId, text, flow,
     userId
   });
 
-  const draft = saveDraft({
+  const draft = await persistDraftDurable(env, {
     id: generateShortId("dr"),
     ownerId: String(userId),
     templateKey: formatKey,
@@ -2554,7 +2556,7 @@ export async function handleContentMissingMetaFlow({ userId, chatId, text, flow,
 }
 
 export async function handleContentEditFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
-  const draft = getDraft(flow?.draftId);
+  const draft = await loadDraftDurable(env, flow?.draftId, { userId });
   if (!draft) {
     clearActiveFlow(userId);
     await sendMessageFn(env, chatId, "⚠️ Черновик не найден или устарел.");
@@ -2570,7 +2572,7 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
       return;
     }
     const lost = compareFacts(draft.text || "", manualText);
-    const updated = saveDraft({
+    const updated = await persistDraftDurable(env, {
       ...draft,
       history: pushDraftHistory(draft, { instruction: "Ручная правка (=)", mode: "manual" }),
       pendingEdit: null,
@@ -2615,7 +2617,7 @@ export async function handleContentEditFlow({ userId, chatId, text, flow, env, s
 }
 
 export async function handleContentLinkEditFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
-  const draft = getDraft(flow?.draftId);
+  const draft = await loadDraftDurable(env, flow?.draftId, { userId });
   if (!draft) {
     clearActiveFlow(userId);
     await sendMessageFn(env, chatId, "⚠️ Черновик не найден.");
@@ -2642,7 +2644,7 @@ export async function handleContentLinkEditFlow({ userId, chatId, text, flow, en
     nextText = `${nextText}\n\n🔗 <a href="${newUrl}">Слушать на всех площадках</a>`;
   }
 
-  const updated = saveDraft({
+  const updated = await persistDraftDurable(env, {
     ...draft,
     primaryUrl: newUrl,
     text: nextText,
@@ -2657,7 +2659,7 @@ export async function handleContentLinkEditFlow({ userId, chatId, text, flow, en
 }
 
 export async function handleContentImageFlow({ userId, chatId, text, photoFileId, flow, env, sendMessageFn }) {
-  const draft = getDraft(flow?.draftId);
+  const draft = await loadDraftDurable(env, flow?.draftId, { userId });
   if (!draft) {
     clearActiveFlow(userId);
     await sendMessageFn(env, chatId, "⚠️ Черновик не найден.");
@@ -2666,7 +2668,7 @@ export async function handleContentImageFlow({ userId, chatId, text, photoFileId
 
   if (photoFileId) {
     clearActiveFlow(userId);
-    const updated = saveDraft({
+    const updated = await persistDraftDurable(env, {
       ...draft,
       photoFileId,
       coverUrl: "",
@@ -2693,7 +2695,7 @@ export async function handleContentImageFlow({ userId, chatId, text, photoFileId
   }
 
   clearActiveFlow(userId);
-  const updated = saveDraft({
+  const updated = await persistDraftDurable(env, {
     ...draft,
     coverUrl: validImgUrl,
     photoFileId: "",

@@ -11,14 +11,13 @@
 
 import { CXRNER_KNOWLEDGE } from "../ai/label-knowledge.js";
 import { createPersonalD1Service, isD1Bound } from "../db/personal-d1-service.js";
+import { deleteDraftDurable, persistDraftDurable } from "../db/draft-persistence.js";
 import { checkRateLimit, isOwner } from "../security/access.js";
 import {
   clearActiveFlow,
-  deleteDraft,
   getAutopilotConfig,
   navigateTo,
   recordEvent,
-  saveDraft,
   updateAutopilotConfig
 } from "../state/store.js";
 import {
@@ -338,7 +337,7 @@ export async function generateAndSendAutopilotProposal(
     return { ok: false, reason: `Сгенерированный пост не прошёл проверку: ${check.errors[0]}` };
   }
 
-  const draft = saveDraft({
+  const draft = await persistDraftDurable(env, {
     id: generateShortId("dr"),
     ownerId: uid,
     templateKey: slot.formatKey,
@@ -501,7 +500,7 @@ export async function handleAutopilotCallback({ queryId, userId, chatId, message
     let excludeSlotId = null;
     if (data.startsWith("ap:skip:")) {
       const oldDraftId = data.slice("ap:skip:".length);
-      deleteDraft(oldDraftId);
+      await deleteDraftDurable(env, oldDraftId, userId);
       const cfg = await loadAutopilotConfig(env, userId);
       excludeSlotId = cfg.recentSlotIds?.[cfg.recentSlotIds.length - 1] || null;
     }

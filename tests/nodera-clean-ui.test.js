@@ -10,7 +10,8 @@ import { buildAiHomeView } from "../src/services/ai-assistant.js";
 import { buildContentHomeView, buildDraftPreviewScreen, buildFormatCategoriesView } from "../src/services/content.js";
 import { buildDesignHomeView, handleDesignCallback } from "../src/services/design.js";
 import { formatAiAnswerHtml, visibleLength } from "../src/services/editorial.js";
-import { saveDraft, clearChatHistory } from "../src/state/store.js";
+import { saveDraft, deleteDraft, clearChatHistory } from "../src/state/store.js";
+import { loadDraftDurable, persistDraftDurable } from "../src/db/draft-persistence.js";
 import { handleTelegramUpdate } from "../src/telegram.js";
 import { buildHelpScreen } from "../src/ui/screens.js";
 import { buildGuideHomeView } from "../src/ui/hints.js";
@@ -300,6 +301,60 @@ test("NODERA tenant Content Studio: isolated preview, direct publish to own chan
     assert.equal(updatedCtx.workspace.name, "Brand Studio");
     assert.ok(updatedCtx.workspace.description.includes("Дизайн и маркетинг"));
   } finally {
+    d1.close?.();
+  }
+});
+
+test("Durable drafts: survive Worker isolate restarts via D1 AND recover legacy pre-deploy autopilot messages from callback_query.message", async () => {
+  const { d1 } = createMigratedLocalD1("migrations_nodera");
+  try {
+    const env = { NODERA_DB: d1, OWNER_TELEGRAM_ID: "881379104" };
+
+    // 1. Save draft durably, wipe RAM (simulate Worker isolate restart), then reload from D1
+    await persistDraftDurable(env, {
+      id: "dr_survive_1",
+      ownerId: "881379104",
+      templateKey: "artist_invite",
+      text: "<b>ОТКРЫВАЕМ НАБОР</b>\n\n<blockquote>• 70% роялти</blockquote>",
+      status: "draft"
+    });
+    deleteDraft("dr_survive_1");
+
+    const reloaded = await loadDraftDurable(env, "dr_survive_1", { userId: "881379104" });
+    assert.ok(reloaded, "Draft must be reloaded from D1 after RAM wipe");
+    assert.ok(reloaded.text.includes("ОТКРЫВАЕМ НАБОР"));
+    assert.ok(reloaded.text.includes("<blockquote>"));
+
+    // 2. Legacy message not in RAM and not in D1 -> recovered from callback_query.message with entities preserved
+    const rawMsgText = [
+      "🤖 AI-автопилот · Новое предложение для канала",
+      "Набор артистов · Условия 70/30",
+      "────────────────────",
+      "ОТКРЫВАЕМ НАБОР",
+      "Подавай заявку через сайт лейбла.",
+      "────────────────────",
+      "Публикация отправится только после подтверждения."
+    ].join("\n");
+    const boldOffset = rawMsgText.indexOf("ОТКРЫВАЕМ НАБОР");
+    const linkOffset = rawMsgText.indexOf("сайт лейбла");
+
+    const rescued = await loadDraftDurable(env, "dr_legacy_99", {
+      userId: "881379104",
+      fallbackMessage: {
+        text: rawMsgText,
+        entities: [
+          { type: "bold", offset: boldOffset, length: "ОТКРЫВАЕМ НАБОР".length },
+          { type: "text_link", offset: linkOffset, length: "сайт лейбла".length, url: "https://cxrnermusic.vercel.app" }
+        ]
+      }
+    });
+    assert.ok(rescued, "Legacy autopilot message should be recovered");
+    assert.ok(rescued.text.includes("<b>ОТКРЫВАЕМ НАБОР</b>"));
+    assert.match(rescued.text, /<a href="https:\/\/cxrnermusic\.vercel\.app\/?">сайт лейбла<\/a>/);
+    assert.ok(!rescued.text.includes("AI-автопилот"));
+  } finally {
+    deleteDraft("dr_survive_1");
+    deleteDraft("dr_legacy_99");
     d1.close?.();
   }
 });
