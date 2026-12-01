@@ -120,13 +120,14 @@ export function buildGuideHomeView({ isNoderaTenant = false } = {}) {
     const rows = [
       [btn("✍️ Создать публикацию", "help:post", { style: "primary" }), btn("✏️ Редактировать текст", "help:edit")],
       [btn("📡 Подключить канал", "help:channel"), btn("🔍 Аудит канала", "onb:audit", { style: "success" })],
+      [{ text: "📢 Канал NODERA (@n0d3ra)", url: "https://t.me/n0d3ra" }],
       navRow("nav:home", false)
     ];
 
     return {
       text: [
         renderHeader("Справка NODERA", "Короткие пошаговые инструкции"),
-        "Выберите нужный сценарий — внутри 3–4 понятных шага. По вопросам подключения и тарифа: <b>@kazumaiq</b>."
+        'Выберите нужный сценарий — внутри 3–4 понятных шага. Новости и кейсы: <a href="https://t.me/n0d3ra"><b>@n0d3ra</b></a> · Поддержка: <b>@kazumaiq</b>.'
       ].join("\n"),
       replyMarkup: inlineKeyboard(rows)
     };

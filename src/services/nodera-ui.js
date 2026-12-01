@@ -29,7 +29,8 @@ export function noderaMainMenuKeyboard({ isSuperAdmin = false, hasCxrner = false
     [btn("📡 Каналы", "ws:channels"), btn("📊 Аналитика", "ws:analytics")],
     [btn("🚀 Рост и аудит", "ws:growth"), btn("🗂️ Пространство", "ws:tasks")],
     [btn("🔌 Интеграции", "ws:integrations"), btn("⚙️ Настройки", "ws:settings")],
-    [btn("💎 Подписка", "ws:billing", { style: "primary" }), btn("❓ Помощь", "nav:help")]
+    [btn("💎 Подписка", "ws:billing", { style: "primary" }), btn("❓ Помощь", "nav:help")],
+    [{ text: "📢 Канал NODERA (@n0d3ra)", url: "https://t.me/n0d3ra" }]
   ];
 
   if (hasCxrner) {
@@ -110,7 +111,8 @@ export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
             ["Активных задач", String(tasks.filter((t) => t.status !== "done").length)],
             ["Записей в памяти AI", String(memories.length)]
           ])
-        ])
+        ]),
+        '📢 Новости и обновления NODERA: <a href="https://t.me/n0d3ra"><b>@n0d3ra</b></a>'
       ],
       action: "Выберите раздел или напишите задачу прямо в чат:"
     }),

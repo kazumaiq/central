@@ -51,6 +51,8 @@ export function extractChannelHandle(raw = "", forwardedChat = null) {
   return "";
 }
 
+export const NODERA_CHANNEL_URL = "https://t.me/n0d3ra";
+
 export function buildNoderaWelcomeView() {
   const brandIcon = tgEmoji("brand", "⚡");
   const fireIcon = tgEmoji("fire", "🔥");
@@ -65,7 +67,9 @@ export function buildNoderaWelcomeView() {
         `${sparkIcon} <b>Контент и редактор</b> — готовые посты и точечные правки без воды`,
         `🎁 <b>3 дня бесплатно</b> — полный пилот без карты и автосписаний`,
         `💎 <b>PRO · ${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней</b> — всё в одном пространстве`
-      ])
+      ]),
+      "",
+      `📢 Апдейты, кейсы и разборы: <a href="${NODERA_CHANNEL_URL}"><b>@n0d3ra</b></a>`
     ].join("\n"),
     replyMarkup: inlineKeyboard([
       [
@@ -74,9 +78,10 @@ export function buildNoderaWelcomeView() {
       ],
       [btn(`💎 Активировать PRO · ${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.`, "onb:pro")],
       [
-        btn("📖 Как работает", "onb:how"),
+        { text: "📢 Канал @n0d3ra", url: NODERA_CHANNEL_URL },
         { text: "🌐 Сайт NODERA", url: "https://central-sage-xi.vercel.app" }
-      ]
+      ],
+      [btn("📖 Как работает", "onb:how")]
     ])
   };
 }
@@ -629,7 +634,11 @@ export async function handleOnboardingAuditFlow({
     renderScreen({
       title: `AI-аудит ${snap.handle}`,
       subtitle: "Реальные данные канала · NODERA Growth AI",
-      sections: [metricsCard, aiAuditHtml]
+      sections: [
+        metricsCard,
+        aiAuditHtml,
+        `📢 Больше разборов и апдейтов NODERA: <a href="${NODERA_CHANNEL_URL}"><b>@n0d3ra</b></a>`
+      ]
     })
   ]
     .join("\n")
@@ -639,7 +648,8 @@ export async function handleOnboardingAuditFlow({
     replyMarkup: inlineKeyboard([
       [btn("🚀 Запустить 3-дневный пилот для канала", "onb:fromaudit", { style: "success", icon: PREMIUM_EMOJI.brand.id })],
       [btn("✍️ Написать первый пост для канала", "onb:auditpost", { style: "primary", icon: PREMIUM_EMOJI.fire.id })],
-      [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro"), btn("🔍 Другой канал", "onb:audit")]
+      [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro"), btn("🔍 Другой канал", "onb:audit")],
+      [{ text: "📢 Канал NODERA (@n0d3ra)", url: NODERA_CHANNEL_URL }]
     ])
   });
 }
