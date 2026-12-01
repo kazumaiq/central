@@ -17,6 +17,16 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;");
 }
 
+let toastTimer = 0;
+function showToast(message) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = message;
+  el.classList.add("is-visible");
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove("is-visible"), 2200);
+}
+
 function hydrateLinks() {
   document.querySelectorAll("[data-cta]").forEach((el) => {
     el.setAttribute("href", NODERA_CONFIG.telegramBotUrl);
@@ -34,6 +44,64 @@ function hydrateLinks() {
     el.setAttribute("href", NODERA_CONFIG.ownerContactUrl);
     el.setAttribute("target", "_blank");
     el.setAttribute("rel", "noopener noreferrer");
+  });
+}
+
+function initScrollProgress() {
+  const bar = document.getElementById("scroll-progress");
+  if (!bar) return;
+  const update = () => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+    bar.style.transform = `scaleX(${ratio})`;
+  };
+  update();
+  window.addEventListener("scroll", update, { passive: true });
+}
+
+function initSpotlightAndMotion() {
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const isTouch = window.matchMedia?.("(pointer: coarse)")?.matches;
+  if (reduced || isTouch) return;
+
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      const card = e.target.closest?.("[data-spotlight]");
+      if (card) {
+        const rect = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+        card.style.setProperty("--my", `${e.clientY - rect.top}px`);
+      }
+    },
+    { passive: true }
+  );
+
+  // Subtle 3D tilt on hero liquid chrome stage
+  const stage = document.getElementById("hero-tilt");
+  if (stage) {
+    stage.addEventListener("pointermove", (e) => {
+      const r = stage.getBoundingClientRect();
+      const dx = (e.clientX - r.left) / r.width - 0.5;
+      const dy = (e.clientY - r.top) / r.height - 0.5;
+      stage.style.transform = `perspective(900px) rotateX(${(-dy * 6).toFixed(2)}deg) rotateY(${(dx * 6).toFixed(2)}deg)`;
+    });
+    stage.addEventListener("pointerleave", () => {
+      stage.style.transform = "";
+    });
+  }
+
+  // Magnetic primary buttons
+  document.querySelectorAll("[data-magnetic]").forEach((btn) => {
+    btn.addEventListener("pointermove", (e) => {
+      const r = btn.getBoundingClientRect();
+      const x = (e.clientX - r.left - r.width / 2) * 0.18;
+      const y = (e.clientY - r.top - r.height / 2) * 0.18;
+      btn.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    });
+    btn.addEventListener("pointerleave", () => {
+      btn.style.transform = "";
+    });
   });
 }
 
@@ -64,6 +132,137 @@ function initMobileMenu() {
       toggle.focus();
     }
   });
+}
+
+const AUDIT_PRESETS = {
+  "@tech_digest": {
+    score: "7.8 / 10",
+    er: "24%",
+    cadence: "5 постов / нед",
+    findings: [
+      "Сильные экспертные разборы, но первые 2 строки часто перегружены вводными словами.",
+      "Добавление компактных карточек-цитат <blockquote> и опросов повышает реакции на 18–30%.",
+      "Рекомендуем подключить тестовый канал и 30-дневный контент-календарь в NODERA."
+    ]
+  },
+  "@kroma_brand": {
+    score: "8.2 / 10",
+    er: "31%",
+    cadence: "3 поста / нед",
+    findings: [
+      "Чистый визуальный стиль бренда, но не хватает регулярного ритма и закулисья создания.",
+      "Посты с коротким сторителлингом и вопросом в финале дают максимум комментариев.",
+      "Подходит связка: AI Memory для бренд-голоса + Design Studio + автопилот черновиков."
+    ]
+  },
+  "@creator_notes": {
+    score: "7.4 / 10",
+    er: "28%",
+    cadence: "4 поста / нед",
+    findings: [
+      "Живой авторский голос, но часть длинных постов теряет дочитывания на середине.",
+      "Точечная редактура через Inline Editor (PATCH) уберёт воду без потери личного стиля.",
+      "Добавьте еженедельную рубрику разборов и закреп-навигацию по лучшим постам."
+    ]
+  }
+};
+
+function initAuditSimulator() {
+  const form = document.getElementById("audit-form");
+  const input = document.getElementById("audit-input");
+  const resultEl = document.getElementById("audit-result");
+  if (!form || !input || !resultEl) return;
+
+  const normalizeHandle = (raw) => {
+    const clean = String(raw || "")
+      .trim()
+      .replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "")
+      .replace(/^@+/, "")
+      .replace(/[^a-zA-Z0-9_]/g, "");
+    return clean ? `@${clean}` : "@your_channel";
+  };
+
+  const renderReport = (handle) => {
+    const key = handle.toLowerCase();
+    const preset = AUDIT_PRESETS[key] || {
+      score: "7.9 / 10",
+      er: "26%",
+      cadence: "4 поста / нед",
+      findings: [
+        `Канал ${handle} имеет сильную базу тем, но первые 2 строки постов можно сделать острее.`,
+        "Добавление карточек-цитат и 1 интерактива в неделю усиливает удержание и пересылки.",
+        "Запустите реальный AI-аудит в боте NODERA — за 15 секунд получите разбор реальных постов и готовый черновик."
+      ]
+    };
+
+    resultEl.innerHTML = `
+      <div class="demo-preview__bar">
+        <span><span class="live-dot"></span> ОТЧЁТ СИМУЛЯЦИИ · ${escapeHtml(handle)}</span>
+        <strong>ГОТОВО</strong>
+      </div>
+      <div class="audit-kpis">
+        <div class="audit-kpi"><span>Индекс контента</span><strong>${escapeHtml(preset.score)}</strong></div>
+        <div class="audit-kpi"><span>Потенциал ER</span><strong>${escapeHtml(preset.er)}</strong></div>
+        <div class="audit-kpi"><span>Оптимальный ритм</span><strong>${escapeHtml(preset.cadence)}</strong></div>
+      </div>
+      <ul class="scene-panel__list">
+        ${preset.findings.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}
+      </ul>
+      <div class="tg-actions-row">
+        <span class="demo-disclaimer" style="margin:0">Интерактивный пример на сайте · Реальный разбор вашего канала выполняется в Telegram-боте за 15 сек.</span>
+        <a class="btn btn--primary btn--sm" href="${escapeHtml(NODERA_CONFIG.telegramBotUrl)}" target="_blank" rel="noopener noreferrer">
+          Проверить ${escapeHtml(handle)} в боте
+        </a>
+      </div>
+    `;
+  };
+
+  let scanTimer = 0;
+  const runScan = (raw) => {
+    const handle = normalizeHandle(raw);
+    input.value = handle;
+    window.clearTimeout(scanTimer);
+
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reduced) {
+      renderReport(handle);
+      return;
+    }
+
+    resultEl.innerHTML = `
+      <div class="demo-preview__bar">
+        <span><span class="live-dot"></span> АНАЛИЗИРУЮ ${escapeHtml(handle)}…</span>
+        <strong id="audit-step-label">Чтение последних постов</strong>
+      </div>
+      <div class="audit-progress"><div class="audit-progress__bar" id="audit-progress-bar"></div></div>
+    `;
+
+    const bar = document.getElementById("audit-progress-bar");
+    const step = document.getElementById("audit-step-label");
+    window.requestAnimationFrame(() => {
+      if (bar) bar.style.width = "38%";
+    });
+
+    scanTimer = window.setTimeout(() => {
+      if (bar) bar.style.width = "76%";
+      if (step) step.textContent = "Оценка стиля и точек роста";
+      scanTimer = window.setTimeout(() => {
+        if (bar) bar.style.width = "100%";
+        renderReport(handle);
+      }, 360);
+    }, 340);
+  };
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    runScan(input.value);
+  });
+
+  document.querySelectorAll("[data-audit-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => runScan(btn.dataset.auditPreset));
+  });
+
+  renderReport("@tech_digest");
 }
 
 function initArchitectureHub() {
@@ -122,7 +321,7 @@ function renderFeatureScenes() {
 
   container.innerHTML = FEATURE_SCENES.map(
     (scene, idx) => `
-      <article class="scene-row" data-reveal style="--reveal-delay: ${Math.min(idx * 50, 200)}ms">
+      <article class="scene-row" data-spotlight data-reveal style="--reveal-delay: ${Math.min(idx * 50, 200)}ms">
         <div class="scene-row__copy">
           <div class="scene-row__meta">
             <span>${escapeHtml(scene.num)}</span>
@@ -155,8 +354,19 @@ function initAiDemo() {
   const entries = Object.entries(AI_DEMO_PROFILES);
   let activeKey = entries[0][0];
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  const reactionCounts = {};
 
-  const renderBoard = (profile) => {
+  const renderBoard = (key, profile) => {
+    if (!reactionCounts[key]) {
+      reactionCounts[key] = [
+        { icon: "🔥", count: 42, liked: false },
+        { icon: "⚡", count: 19, liked: false },
+        { icon: "👍", count: 27, liked: false }
+      ];
+    }
+    const reacts = reactionCounts[key];
+    const [lead, quote, outro] = profile.postBody;
+
     boardEl.innerHTML = `
       <div class="demo-spec">
         <div class="demo-kv">
@@ -180,11 +390,28 @@ function initAiDemo() {
       </div>
       <div class="demo-preview">
         <div class="demo-preview__bar">
-          <span>ДЕМО-ЧЕРНОВИК · TELEGRAM HTML</span>
+          <span>TELEGRAM HTML · ПРЕВЬЮ ПОСТА</span>
           <strong>${escapeHtml(profile.label)}</strong>
         </div>
         <div class="demo-preview__title">${escapeHtml(profile.postTitle)}</div>
-        <div class="demo-preview__text">${escapeHtml(profile.postBody.join("\n\n"))}</div>
+        <div class="demo-preview__text">${escapeHtml(lead)}</div>
+        ${quote ? `<blockquote class="tg-quote">${escapeHtml(quote)}</blockquote>` : ""}
+        ${outro ? `<div class="demo-preview__text">${escapeHtml(outro)}</div>` : ""}
+        <div class="tg-actions-row">
+          <div class="tg-reactions">
+            ${reacts
+              .map(
+                (r, idx) => `
+                  <button type="button" class="tg-react-btn ${r.liked ? "is-liked" : ""}" data-react-idx="${idx}">
+                    <span>${r.icon}</span>
+                    <span>${r.count}</span>
+                  </button>
+                `
+              )
+              .join("")}
+          </div>
+          <button type="button" class="tg-copy-btn" data-copy-post>Скопировать пост</button>
+        </div>
         <p class="demo-disclaimer">Демонстрационный пример адаптации AI. Реальный профиль строится на ваших данных и аудите канала.</p>
       </div>
     `;
@@ -206,7 +433,29 @@ function initAiDemo() {
     )
     .join("");
 
-  renderBoard(AI_DEMO_PROFILES[activeKey]);
+  renderBoard(activeKey, AI_DEMO_PROFILES[activeKey]);
+
+  boardEl.addEventListener("click", (e) => {
+    const reactBtn = e.target.closest("[data-react-idx]");
+    if (reactBtn) {
+      const idx = Number(reactBtn.dataset.reactIdx);
+      const item = reactionCounts[activeKey]?.[idx];
+      if (!item) return;
+      item.liked = !item.liked;
+      item.count += item.liked ? 1 : -1;
+      renderBoard(activeKey, AI_DEMO_PROFILES[activeKey]);
+      return;
+    }
+
+    if (e.target.closest("[data-copy-post]")) {
+      const prof = AI_DEMO_PROFILES[activeKey];
+      const fullText = `${prof.postTitle}\n\n${prof.postBody.join("\n\n")}`;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(fullText).catch(() => {});
+      }
+      showToast("Пост скопирован в буфер обмена");
+    }
+  });
 
   tabsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-demo-key]");
@@ -220,13 +469,13 @@ function initAiDemo() {
     });
 
     if (reducedMotion) {
-      renderBoard(AI_DEMO_PROFILES[activeKey]);
+      renderBoard(activeKey, AI_DEMO_PROFILES[activeKey]);
       return;
     }
 
     boardEl.classList.add("is-switching");
     window.setTimeout(() => {
-      renderBoard(AI_DEMO_PROFILES[activeKey]);
+      renderBoard(activeKey, AI_DEMO_PROFILES[activeKey]);
       boardEl.classList.remove("is-switching");
     }, 110);
   });
@@ -239,33 +488,70 @@ function initInlineEditorDemo() {
 
   const patches = Object.entries(INLINE_EDITOR_DEMO.patches);
   let activeKey = patches[0][0];
+  let viewMode = "diff"; // "diff" | "result"
+  let appliedVersion = 1;
 
-  const renderPatch = (patch) => {
+  const renderPatch = () => {
+    const patch = INLINE_EDITOR_DEMO.patches[activeKey];
     const blocks = INLINE_EDITOR_DEMO.baseBlocks;
     const idx = patch.changedIndex;
+    const isApplied = appliedVersion > 1;
+
+    const bodyHtml =
+      viewMode === "result" || isApplied
+        ? `
+          <div class="patch-block patch-block--unchanged">
+            <span class="patch-block__tag">Блок 1 · Заголовок и дата</span>
+            <div>${escapeHtml(blocks[0])}</div>
+          </div>
+          <div class="patch-block patch-block--added">
+            <span class="patch-block__tag">Блок 2 · ${isApplied ? `Принято (v${appliedVersion})` : "Обновлённый абзац"}</span>
+            <div>${escapeHtml(patch.nextBlock)}</div>
+          </div>
+          <div class="patch-block patch-block--unchanged">
+            <span class="patch-block__tag">Блок 3 · Ссылка и время защищены</span>
+            <div>${escapeHtml(blocks[2])}</div>
+          </div>
+        `
+        : `
+          <div class="patch-block patch-block--unchanged">
+            <span class="patch-block__tag">Блок 1 · Без изменений</span>
+            <div>${escapeHtml(blocks[0])}</div>
+          </div>
+          <div class="patch-block patch-block--removed">
+            <span class="patch-block__tag">Блок 2 · Было</span>
+            <div>${escapeHtml(blocks[idx])}</div>
+          </div>
+          <div class="patch-block patch-block--added">
+            <span class="patch-block__tag">Блок 2 · Стало (Patch)</span>
+            <div>${escapeHtml(patch.nextBlock)}</div>
+          </div>
+          <div class="patch-block patch-block--unchanged">
+            <span class="patch-block__tag">Блок 3 · Ссылка и время защищены</span>
+            <div>${escapeHtml(blocks[2])}</div>
+          </div>
+        `;
 
     stageEl.innerHTML = `
       <div class="patch-meta">
-        <span>${escapeHtml(patch.mode)}</span>
+        <span>${escapeHtml(patch.mode)} · v${appliedVersion}</span>
         <span>${escapeHtml(patch.scope)}</span>
       </div>
-      <div class="patch-block patch-block--unchanged">
-        <span class="patch-block__tag">Блок 1 · Без изменений</span>
-        <div>${escapeHtml(blocks[0])}</div>
+      ${bodyHtml}
+      <div class="patch-toolbar">
+        <div class="patch-view-switch" role="group" aria-label="Режим просмотра патча">
+          <button type="button" class="patch-view-btn ${viewMode === "diff" ? "is-active" : ""}" data-view="diff">Было / Стало</button>
+          <button type="button" class="patch-view-btn ${viewMode === "result" ? "is-active" : ""}" data-view="result">Итоговый пост</button>
+        </div>
+        <div class="patch-version-actions">
+          ${
+            isApplied
+              ? `<button type="button" class="tg-copy-btn" data-patch-undo>↩️ Откатить до v1</button>`
+              : `<button type="button" class="btn btn--primary btn--sm" data-patch-apply>Принять патч</button>`
+          }
+        </div>
       </div>
-      <div class="patch-block patch-block--removed">
-        <span class="patch-block__tag">Блок 2 · Было</span>
-        <div>${escapeHtml(blocks[idx])}</div>
-      </div>
-      <div class="patch-block patch-block--added">
-        <span class="patch-block__tag">Блок 2 · Стало (Patch)</span>
-        <div>${escapeHtml(patch.nextBlock)}</div>
-      </div>
-      <div class="patch-block patch-block--unchanged">
-        <span class="patch-block__tag">Блок 3 · Ссылка и время защищены</span>
-        <div>${escapeHtml(blocks[2])}</div>
-      </div>
-      <p class="demo-disclaimer">${escapeHtml(patch.summary)}</p>
+      <p class="demo-disclaimer" style="margin:0">${escapeHtml(patch.summary)}</p>
     `;
   };
 
@@ -285,7 +571,7 @@ function initInlineEditorDemo() {
     )
     .join("");
 
-  renderPatch(INLINE_EDITOR_DEMO.patches[activeKey]);
+  renderPatch();
 
   controlsEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-patch-key]");
@@ -294,10 +580,34 @@ function initInlineEditorDemo() {
     if (!key || key === activeKey || !INLINE_EDITOR_DEMO.patches[key]) return;
 
     activeKey = key;
+    appliedVersion = 1;
+    viewMode = "diff";
     controlsEl.querySelectorAll("[data-patch-key]").forEach((cmd) => {
       cmd.setAttribute("aria-pressed", String(cmd.dataset.patchKey === activeKey));
     });
-    renderPatch(INLINE_EDITOR_DEMO.patches[activeKey]);
+    renderPatch();
+  });
+
+  stageEl.addEventListener("click", (e) => {
+    const viewBtn = e.target.closest("[data-view]");
+    if (viewBtn) {
+      viewMode = viewBtn.dataset.view;
+      renderPatch();
+      return;
+    }
+    if (e.target.closest("[data-patch-apply]")) {
+      appliedVersion = 2;
+      viewMode = "result";
+      renderPatch();
+      showToast("Патч применён · Черновик обновлён до v2");
+      return;
+    }
+    if (e.target.closest("[data-patch-undo]")) {
+      appliedVersion = 1;
+      viewMode = "diff";
+      renderPatch();
+      showToast("Версия v1 восстановлена");
+    }
   });
 }
 
@@ -307,13 +617,40 @@ function renderSteps() {
 
   grid.innerHTML = HOW_IT_WORKS_STEPS.map(
     (item, idx) => `
-      <article class="step-card" data-reveal style="--reveal-delay: ${idx * 70}ms">
+      <article class="step-card" data-spotlight data-reveal style="--reveal-delay: ${idx * 70}ms">
         <span class="step-card__num">STEP ${escapeHtml(item.step)}</span>
         <h3>${escapeHtml(item.title)}</h3>
         <p>${escapeHtml(item.text)}</p>
       </article>
     `
   ).join("");
+}
+
+function initRoiCalculator() {
+  const postsInput = document.getElementById("roi-posts");
+  const minsInput = document.getElementById("roi-mins");
+  const postsVal = document.getElementById("roi-posts-val");
+  const minsVal = document.getElementById("roi-mins-val");
+  const hoursEl = document.getElementById("roi-hours");
+  const quarterEl = document.getElementById("roi-quarter");
+  if (!postsInput || !minsInput || !postsVal || !minsVal || !hoursEl || !quarterEl) return;
+
+  const recalc = () => {
+    const posts = Number(postsInput.value) || 7;
+    const mins = Number(minsInput.value) || 40;
+    // Assume ~65% time saved on drafting, formatting & inline patching
+    const savedHoursPerMonth = Math.max(2, Math.round((posts * 4.3 * mins * 0.65) / 60));
+    const postsInQuarter = Math.round(posts * 12.85);
+
+    postsVal.textContent = `${posts} постов`;
+    minsVal.textContent = `${mins} мин`;
+    hoursEl.textContent = String(savedHoursPerMonth);
+    quarterEl.textContent = String(postsInQuarter);
+  };
+
+  postsInput.addEventListener("input", recalc);
+  minsInput.addEventListener("input", recalc);
+  recalc();
 }
 
 function initFaq() {
@@ -370,7 +707,7 @@ function initScrollReveal() {
         }
       });
     },
-    { threshold: 0.12, rootMargin: "0px 0px -36px 0px" }
+    { threshold: 0.1, rootMargin: "0px 0px -32px 0px" }
   );
 
   targets.forEach((el) => io.observe(el));
@@ -380,8 +717,20 @@ function initChromeStages() {
   const mount = () => {
     const heroCanvas = document.getElementById("hero-chrome-canvas");
     const ctaCanvas = document.getElementById("cta-chrome-canvas");
-    if (heroCanvas) mountLiquidChrome(heroCanvas, { seed: 0.4 });
+    const heroCtrl = heroCanvas ? mountLiquidChrome(heroCanvas, { seed: 0.4 }) : null;
     if (ctaCanvas) mountLiquidChrome(ctaCanvas, { seed: 3.1 });
+
+    const modesWrap = document.getElementById("chrome-modes");
+    if (modesWrap && heroCtrl) {
+      modesWrap.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-chrome-mode]");
+        if (!btn) return;
+        e.stopPropagation();
+        modesWrap.querySelectorAll("[data-chrome-mode]").forEach((b) => b.classList.remove("is-active"));
+        btn.classList.add("is-active");
+        heroCtrl.setMode(btn.dataset.chromeMode);
+      });
+    }
   };
 
   if ("requestIdleCallback" in window) {
@@ -393,14 +742,18 @@ function initChromeStages() {
 
 function bootstrap() {
   hydrateLinks();
+  initScrollProgress();
   initMobileMenu();
+  initAuditSimulator();
   initArchitectureHub();
   renderFeatureScenes();
   initAiDemo();
   initInlineEditorDemo();
   renderSteps();
+  initRoiCalculator();
   initFaq();
   initScrollReveal();
+  initSpotlightAndMotion();
   initChromeStages();
 }
 

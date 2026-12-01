@@ -906,3 +906,355 @@
     gap: 40px;
   }
 }
+
+/* Chrome Stage Interactive HUD & 3D Tilt */
+.chrome-stage {
+  cursor: pointer;
+  transition: transform 280ms var(--ease-out), border-color 280ms var(--ease-out);
+  will-change: transform;
+}
+
+.chrome-stage:hover {
+  border-color: rgba(0, 214, 176, 0.35);
+}
+
+.chrome-hud {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.chrome-hud__modes {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(8, 10, 9, 0.72);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(10px);
+}
+
+.chrome-mode-btn {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  transition: all 180ms var(--ease-out);
+}
+
+.chrome-mode-btn.is-active {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.chrome-hud__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(8, 10, 9, 0.72);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+/* Live Channel Audit Simulator */
+.audit-shell {
+  padding: clamp(22px, 3.5vw, 38px);
+  border-radius: var(--radius-lg);
+  background: radial-gradient(circle at top left, rgba(0, 214, 176, 0.1), var(--bg-elevated) 58%);
+  border: 1px solid rgba(0, 214, 176, 0.22);
+  display: grid;
+  gap: 24px;
+}
+
+.audit-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.audit-input {
+  flex: 1 1 240px;
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: rgba(8, 10, 9, 0.85);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  transition: border-color 180ms var(--ease-out);
+}
+
+.audit-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.audit-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.audit-preset {
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(244, 247, 245, 0.04);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition: all 180ms var(--ease-out);
+}
+
+.audit-preset:hover {
+  border-color: rgba(0, 214, 176, 0.5);
+  color: var(--accent);
+}
+
+.audit-result {
+  padding: clamp(18px, 2.5vw, 26px);
+  border-radius: var(--radius-md);
+  background: rgba(8, 10, 9, 0.78);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 18px;
+}
+
+.audit-progress {
+  height: 4px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(244, 247, 245, 0.08);
+  overflow: hidden;
+}
+
+.audit-progress__bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent-mid), var(--accent));
+  transition: width 260ms var(--ease-out);
+}
+
+.audit-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.audit-kpi {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.audit-kpi span {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.audit-kpi strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--accent);
+}
+
+/* Interactive Telegram Post Card inside AI Demo */
+.tg-quote {
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px 12px 12px 6px;
+  background: rgba(0, 214, 176, 0.06);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.tg-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.tg-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tg-react-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(244, 247, 245, 0.04);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 160ms var(--ease-out);
+}
+
+.tg-react-btn:hover {
+  border-color: rgba(0, 214, 176, 0.45);
+  color: var(--text-primary);
+}
+
+.tg-react-btn.is-liked {
+  background: rgba(0, 214, 176, 0.16);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: scale(1.04);
+}
+
+.tg-copy-btn {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  transition: all 160ms var(--ease-out);
+}
+
+.tg-copy-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Inline Editor Interactive Toolbar */
+.patch-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.patch-view-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.patch-view-btn {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.patch-view-btn.is-active {
+  background: var(--bg-surface);
+  color: var(--accent);
+}
+
+.patch-version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ROI / Time-Saver Calculator */
+.roi-card {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 28px;
+  padding: clamp(24px, 4vw, 42px);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.roi-sliders {
+  display: grid;
+  gap: 22px;
+}
+
+.roi-slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.roi-slider-head strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--accent);
+}
+
+.roi-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  align-content: center;
+}
+
+.roi-metric {
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.roi-metric span {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.roi-metric strong {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.roi-metric strong em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+@media (min-width: 1024px) {
+  .roi-card {
+    grid-template-columns: 1.05fr 1fr;
+    align-items: center;
+  }
+}

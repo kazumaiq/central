@@ -175,6 +175,194 @@ p {
   font-size: 14px;
 }
 
+/* Scroll Progress Bar */
+.scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--accent-mid), var(--accent), #b8fff1);
+  z-index: 100;
+  pointer-events: none;
+}
+
+/* Subtle Ambient Emerald Depth Orbs */
+.ambient-orb {
+  position: fixed;
+  border-radius: 50%;
+  filter: blur(110px);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.22;
+}
+
+.ambient-orb--1 {
+  width: 520px;
+  height: 520px;
+  top: -160px;
+  right: -120px;
+  background: radial-gradient(circle, rgba(0, 214, 176, 0.48), transparent 70%);
+}
+
+.ambient-orb--2 {
+  width: 460px;
+  height: 460px;
+  bottom: 8%;
+  left: -160px;
+  background: radial-gradient(circle, rgba(0, 143, 117, 0.42), transparent 70%);
+}
+
+/* Interactive Cursor Spotlight on Cards */
+[data-spotlight] {
+  position: relative;
+  overflow: hidden;
+}
+
+[data-spotlight]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms var(--ease-out);
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(0, 214, 176, 0.13),
+    transparent 62%
+  );
+}
+
+[data-spotlight]:hover::after {
+  opacity: 1;
+}
+
+/* Chrome Gradient Highlight Text */
+.chrome-text {
+  background: linear-gradient(120deg, #f4f7f5 0%, #00d6b0 48%, #a6ffef 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Live Pulse Dot */
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(0, 214, 176, 0.7);
+  animation: noderaPulse 2.2s infinite;
+}
+
+@keyframes noderaPulse {
+  0% { box-shadow: 0 0 0 0 rgba(0, 214, 176, 0.65); }
+  70% { box-shadow: 0 0 0 9px rgba(0, 214, 176, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(0, 214, 176, 0); }
+}
+
+/* Infinite Marquee Ticker */
+.ticker {
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(16, 21, 19, 0.55);
+  overflow: hidden;
+  padding: 14px 0;
+  user-select: none;
+}
+
+.ticker__track {
+  display: flex;
+  width: max-content;
+  gap: 36px;
+  animation: noderaTicker 28s linear infinite;
+}
+
+.ticker:hover .ticker__track {
+  animation-play-state: paused;
+}
+
+.ticker__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ticker__item::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+@keyframes noderaTicker {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* Custom Range Slider */
+.range-input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(244, 247, 245, 0.12);
+  outline: none;
+}
+
+.range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #080a09;
+  box-shadow: 0 0 0 4px rgba(0, 214, 176, 0.2);
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+
+.range-input::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+/* Toast Notification */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 16px);
+  z-index: 120;
+  padding: 11px 18px;
+  border-radius: var(--radius-pill);
+  background: rgba(16, 21, 19, 0.94);
+  border: 1px solid rgba(0, 214, 176, 0.45);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 /* Scroll Reveal */
 [data-reveal] {
   opacity: 0;
@@ -191,6 +379,10 @@ p {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .ticker__track,
+  .live-dot {
+    animation: none;
   }
   [data-reveal] {
     opacity: 1;
