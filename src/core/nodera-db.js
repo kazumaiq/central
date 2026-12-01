@@ -588,12 +588,13 @@ export class NoderaPlatformRepository {
   }
 
   async getPlatformStats() {
+    const latestFilter = "rowid IN (SELECT MAX(rowid) FROM subscriptions GROUP BY workspace_id)";
     const [users, workspaces, activeSubs, trialSubs, expiredSubs, pendingPayments, paidSum] = await Promise.all([
       this.db.prepare("SELECT COUNT(*) AS c FROM users").first(),
       this.db.prepare("SELECT COUNT(*) AS c FROM workspaces").first(),
-      this.db.prepare("SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'ACTIVE'").first(),
-      this.db.prepare("SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'TRIAL'").first(),
-      this.db.prepare("SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'EXPIRED'").first(),
+      this.db.prepare(`SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'ACTIVE' AND ${latestFilter}`).first(),
+      this.db.prepare(`SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'TRIAL' AND ${latestFilter}`).first(),
+      this.db.prepare(`SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'EXPIRED' AND ${latestFilter}`).first(),
       this.db.prepare("SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'").first(),
       this.db.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS total FROM payments WHERE status = 'paid' AND currency = 'RUB'").first()
     ]);
@@ -607,5 +608,23 @@ export class NoderaPlatformRepository {
       pendingPayments: Number(pendingPayments?.c || 0),
       revenueRub: Math.round(Number(paidSum?.total || 0) / 100)
     };
+  }
+
+  async listClientSubscriptions(limit = 15) {
+    const res = await this.db
+      .prepare(
+        `SELECT w.id AS workspace_id, w.name AS workspace_name,
+                u.telegram_id, u.username, u.first_name,
+                s.plan_code, s.status AS sub_status, s.expires_at
+         FROM workspaces w
+         JOIN users u ON u.id = w.owner_user_id
+         LEFT JOIN subscriptions s
+           ON s.rowid = (SELECT MAX(s2.rowid) FROM subscriptions s2 WHERE s2.workspace_id = w.id)
+         ORDER BY w.created_at DESC
+         LIMIT ?`
+      )
+      .bind(limit)
+      .all();
+    return res.results || [];
   }
 }

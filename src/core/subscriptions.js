@@ -147,6 +147,16 @@ export async function approveManualPaymentByOwner(
   const newExpiresIso = addDaysIso(baseDate, durationDays);
 
   const subId = generateShortId("sub");
+  // Supersede previous TRIAL/ACTIVE rows for this workspace so stats and status stay 100% accurate
+  await platformRepo.db
+    .prepare(
+      `UPDATE subscriptions
+       SET status = 'CANCELLED', cancelled_at = ?, updated_at = ?
+       WHERE workspace_id = ? AND status IN ('TRIAL', 'ACTIVE')`
+    )
+    .bind(ts, ts, payment.workspace_id)
+    .run();
+
   await platformRepo.db
     .prepare(
       `INSERT INTO subscriptions (id, workspace_id, plan_code, status, provider, payment_id, transaction_ref, started_at, expires_at, created_at, updated_at)

@@ -34,6 +34,7 @@ import {
 import {
   answerCallbackQuery,
   editMessageText,
+  sendMessage,
   getWebhookInfo,
   registerWebhook
 } from "../telegram/api.js";
@@ -619,7 +620,39 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
           paymentId,
           env
         });
-        banner = `✅ PRO (90 дн.) активирован для воркспейса ${res.payment.workspace_id}`;
+        const expDate = res.subscription?.expires_at ? String(res.subscription.expires_at).slice(0, 10) : "—";
+        const targetUser = await env.NODERA_DB
+          .prepare("SELECT telegram_id, username, first_name FROM users WHERE id = ?")
+          .bind(res.payment.user_id)
+          .first();
+
+        if (targetUser?.telegram_id) {
+          await sendMessage(
+            env,
+            targetUser.telegram_id,
+            renderScreen({
+              title: "Подписка NODERA PRO активирована",
+              subtitle: `Доступ открыт на 90 дней (до ${expDate})`,
+              sections: [
+                renderCard([
+                  "💎 <b>Оплата подтверждена!</b>",
+                  `📅 <b>Действует до:</b> ${esc(expDate)}`,
+                  "🚀 Все модули NODERA (AI-ассистент, Контент, Редактор, Каналы, Аналитика, Пространство) уже открыты."
+                ])
+              ],
+              action: "Нажмите кнопку ниже, чтобы открыть главное меню:"
+            }),
+            {
+              replyMarkup: inlineKeyboard([
+                [btn("🏠 Открыть главное меню", "nav:home", { style: "success" })],
+                [btn("💎 Статус подписки", "ws:billing")]
+              ])
+            }
+          ).catch(() => {});
+        }
+
+        const label = targetUser?.username ? `@${targetUser.username}` : targetUser?.telegram_id || res.payment.workspace_id;
+        banner = `✅ PRO (до ${expDate}) выдан ${label} — уведомление отправлено клиенту`;
         await answerCallbackQuery(env, queryId, "✅ Подписка PRO выдана");
       } catch (err) {
         banner = `⚠️ Ошибка выдачи: ${err?.message || "неизвестная ошибка"}`;
@@ -627,6 +660,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
       }
     } else if (data.startsWith("own:nodera:rej:")) {
       const paymentId = data.slice("own:nodera:rej:".length);
+      const payRow = await env.NODERA_DB.prepare("SELECT user_id FROM payments WHERE id = ?").bind(paymentId).first();
       await env.NODERA_DB.prepare("UPDATE payments SET status = 'rejected' WHERE id = ? AND status = 'pending'")
         .bind(paymentId)
         .run();
@@ -637,15 +671,27 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
         targetType: "payment",
         targetId: paymentId
       });
+      if (payRow?.user_id) {
+        const targetUser = await env.NODERA_DB.prepare("SELECT telegram_id FROM users WHERE id = ?").bind(payRow.user_id).first();
+        if (targetUser?.telegram_id) {
+          await sendMessage(
+            env,
+            targetUser.telegram_id,
+            `❌ Заявка <code>${esc(paymentId)}</code> на NODERA PRO отклонена. Если есть вопросы — напишите <b>@kazumaiq</b>.`,
+            { replyMarkup: inlineKeyboard([[btn("🏠 Главное меню", "nav:home")]]) }
+          ).catch(() => {});
+        }
+      }
       banner = `❌ Заявка ${paymentId} отклонена`;
       await answerCallbackQuery(env, queryId, "Заявка отклонена");
     } else {
       await answerCallbackQuery(env, queryId);
     }
 
-    const [stats, pending] = await Promise.all([
+    const [stats, pending, clients] = await Promise.all([
       platform.getPlatformStats(),
-      listPendingPayments(env.NODERA_DB, 5)
+      listPendingPayments(env.NODERA_DB, 5),
+      platform.listClientSubscriptions(12)
     ]);
 
     const rows = [];
@@ -658,12 +704,26 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     rows.push([btn("🔄 Обновить", "own:nodera", { style: "primary" })]);
     rows.push(navRow("own:home"));
 
+    const clientLines = clients.map((c) => {
+      const who = c.username ? `@${esc(c.username)}` : esc(c.first_name || c.telegram_id);
+      const exp = c.expires_at ? String(c.expires_at).slice(0, 10) : "—";
+      const badge =
+        c.sub_status === "ACTIVE"
+          ? `💎 PRO до ${exp}`
+          : c.sub_status === "TRIAL"
+            ? `🎁 Пилот до ${exp}`
+            : c.sub_status === "EXPIRED"
+              ? `⏸ Истекла (${exp})`
+              : "⚪ Нет подписки";
+      return `▫️ <b>${who}</b> · ${esc(c.workspace_name)} — ${badge}`;
+    });
+
     await editMessageText(
       env,
       chatId,
       messageId,
       renderScreen({
-        title: "NODERA · Подписки и клиенты",
+        title: "Подписки и клиенты",
         subtitle: "Тариф: 999 ₽ / 90 дн. · Оплата через @kazumaiq",
         sections: [
           ...(banner ? [`<b>${esc(banner)}</b>`] : []),
@@ -677,6 +737,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
               ["Выручка (подтверждённая)", `${stats.revenueRub} ₽`]
             ])
           ]),
+          ...(clientLines.length > 0 ? [`<b>Клиенты (${clientLines.length}):</b>\n${clientLines.join("\n")}`] : []),
           pending.length > 0
             ? `<b>Заявки на оплату (${pending.length}):</b>\n` +
               pending
