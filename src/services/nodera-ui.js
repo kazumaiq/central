@@ -204,6 +204,17 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
   if (data.startsWith("ws:ch:add:")) {
     const channelType = data.endsWith(":test") ? "test" : "production";
     setActiveFlow(userId, { type: "ws_channel_add", channelType });
+    await ctx.platform
+      .writeAuditLog({
+        workspaceId: ctx.workspace.id,
+        actorUserId: ctx.user.id,
+        actorRole: ctx.role || "owner",
+        action: "ui.flow.ws_channel_add",
+        targetType: "channel",
+        targetId: channelType,
+        metadata: { channelType }
+      })
+      .catch(() => {});
     await answerCallbackQuery(env, queryId);
     await editMessageText(
       env,
@@ -212,7 +223,7 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
       renderScreen({
         title: channelType === "test" ? "Добавить тестовый канал" : "Добавить основной канал",
         sections: [
-          "Отправьте <code>@username</code> канала или ID вида <code>-100...</code> (можно переслать любой пост из канала).",
+          "Отправьте <code>@username</code>, ссылку <code>https://t.me/...</code>, ID <code>-100...</code> или просто <b>перешлите любой пост</b> из канала.",
           "<i>Убедитесь, что бот добавлен администратором с правом публикации сообщений.</i>"
         ]
       }),
@@ -395,7 +406,65 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
   await answerCallbackQuery(env, queryId);
 }
 
-export async function handleWorkspaceTextFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
+export function parseChannelInput(rawText = "", forwardedChat = null) {
+  if (forwardedChat?.id) {
+    const chatId = forwardedChat.username
+      ? `@${String(forwardedChat.username).replace(/^@/, "").trim()}`
+      : String(forwardedChat.id).trim();
+    return {
+      chatId,
+      title: String(forwardedChat.title || chatId).trim()
+    };
+  }
+  const text = String(rawText || "").trim();
+  const urlMatch = text.match(/(?:https?:\/\/)?(?:t\.me|telegram\.me)\/(?:s\/)?([a-zA-Z0-9_]{4,})/i);
+  if (urlMatch) {
+    const handle = `@${urlMatch[1]}`;
+    return { chatId: handle, title: handle };
+  }
+  const atMatch = text.match(/@([a-zA-Z0-9_]{4,})/);
+  if (atMatch) {
+    const handle = `@${atMatch[1]}`;
+    return { chatId: handle, title: handle };
+  }
+  const idMatch = text.match(/-100\d{5,}/);
+  if (idMatch) {
+    return { chatId: idMatch[0], title: idMatch[0] };
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9_]{3,31}$/.test(text)) {
+    const handle = `@${text}`;
+    return { chatId: handle, title: handle };
+  }
+  return { chatId: text, title: text };
+}
+
+export async function recoverPendingWorkspaceChannelFlow(userId, env = {}) {
+  if (!isMultiTenantActive(env)) return null;
+  try {
+    const ctx = await resolveWorkspaceContext(env, { id: userId });
+    if (!ctx?.workspace || !ctx?.user) return null;
+    const row = await env.NODERA_DB
+      .prepare(
+        `SELECT action, target_id, created_at FROM audit_logs
+         WHERE workspace_id = ? AND actor_user_id = ?
+           AND action IN ('ui.flow.ws_channel_add', 'ui.flow.ws_channel_add_done')
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .bind(ctx.workspace.id, ctx.user.id)
+      .first();
+    if (!row || row.action !== "ui.flow.ws_channel_add") return null;
+    const ageMs = Date.now() - new Date(row.created_at).getTime();
+    if (!Number.isNaN(ageMs) && ageMs > 15 * 60 * 1000) return null;
+    return {
+      type: "ws_channel_add",
+      channelType: row.target_id === "test" ? "test" : "production"
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function handleWorkspaceTextFlow({ userId, chatId, text, forwardedChat = null, flow, env, sendMessageFn }) {
   clearActiveFlow(userId);
   const ctx = await resolveWorkspaceContext(env, { id: userId });
   if (!ctx?.workspace) return;
@@ -435,24 +504,50 @@ export async function handleWorkspaceTextFlow({ userId, chatId, text, flow, env,
 
   if (flow.type === "ws_channel_add") {
     try {
+      const parsed = parseChannelInput(text, forwardedChat);
       const chKey = flow.channelType === "test" ? "test" : "main";
       const ch = await connectWorkspaceChannel(ctx, {
         channelKey: chKey,
-        title: flow.channelType === "test" ? `${ctx.workspace.name} TEST` : ctx.workspace.name,
-        chatId: text.trim(),
+        title: parsed.title || (flow.channelType === "test" ? `${ctx.workspace.name} TEST` : ctx.workspace.name),
+        chatId: parsed.chatId,
         channelType: flow.channelType,
         isDefault: flow.channelType !== "test",
         verify: true,
         env
       });
+      await ctx.platform
+        .writeAuditLog({
+          workspaceId: ctx.workspace.id,
+          actorUserId: ctx.user.id,
+          actorRole: ctx.role || "owner",
+          action: "ui.flow.ws_channel_add_done",
+          targetType: "channel",
+          targetId: ch.id
+        })
+        .catch(() => {});
+
+      const statusNote =
+        ch.connection_status === "connected"
+          ? "🟢 Бот имеет права публикации в канале."
+          : "🟡 Канал сохранён, но добавьте бота администратором с правом публикации сообщений.";
+
       await sendMessageFn(
         env,
         chatId,
         renderScreen({
-          title: "Канал подключён",
-          sections: [renderCard([`✅ <b>${esc(ch.title)}</b> (<code>${esc(ch.chat_id)}</code>) · ${esc(ch.connection_status)}`])]
+          title: "Канал сохранён",
+          sections: [
+            renderCard([
+              `✅ <b>${esc(ch.title)}</b> (<code>${esc(ch.chat_id)}</code>)`,
+              statusNote
+            ])
+          ]
         }),
-        { replyMarkup: inlineKeyboard([[btn("📡 К каналам", "ws:channels", { style: "primary" })]]) }
+        {
+          replyMarkup: inlineKeyboard([
+            [btn("📡 Мои каналы", "ws:channels", { style: "primary" }), btn("🏠 Главное меню", "nav:home")]
+          ])
+        }
       );
     } catch (err) {
       await sendMessageFn(
@@ -460,7 +555,12 @@ export async function handleWorkspaceTextFlow({ userId, chatId, text, flow, env,
         chatId,
         renderScreen({
           title: "Канал не добавлен",
-          sections: [renderErrorCard({ what: err?.message || "Некорректный ID", fix: "укажите @username или -100... и добавьте бота администратором." })]
+          sections: [
+            renderErrorCard({
+              what: err?.message || "Некорректный ID",
+              fix: "отправьте @username, ссылку t.me/..., ID -100... или перешлите любой пост из канала."
+            })
+          ]
         }),
         { replyMarkup: inlineKeyboard([[btn("📡 К каналам", "ws:channels")]]) }
       );

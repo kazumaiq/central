@@ -59,7 +59,12 @@ import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
 import { generateWorkspaceAiReply } from "./ai/workspace-ai.js";
 import { resolveWorkspaceContext } from "./core/context.js";
-import { handleWorkspaceCallback, handleWorkspaceTextFlow, isMultiTenantActive } from "./services/nodera-ui.js";
+import {
+  handleWorkspaceCallback,
+  handleWorkspaceTextFlow,
+  isMultiTenantActive,
+  recoverPendingWorkspaceChannelFlow
+} from "./services/nodera-ui.js";
 import { handleOnboardingAuditFlow, handleOnboardingCallback, handleOnboardingSetupFlow } from "./services/onboarding.js";
 import {
   handleGrowthCallback,
@@ -201,9 +206,16 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   touchUser(from);
   await hydrateOwnerStateFromD1(userId, env);
 
-  // Detect forwarded channel messages when owner is setting channel ID
-  const activeFlow = getActiveFlow(userId);
+  // Detect forwarded channel messages & recover durable multi-tenant channel-add flow across Worker isolates
+  let activeFlow = getActiveFlow(userId);
   const forwardedChat = message?.forward_origin?.chat || message?.forward_from_chat;
+  if (!activeFlow && isMultiTenantActive(env)) {
+    const rawMsgText = String(message?.text || message?.caption || "").trim();
+    if (!rawMsgText.startsWith("/")) {
+      activeFlow = await recoverPendingWorkspaceChannelFlow(userId, env);
+    }
+  }
+
   if (activeFlow?.type === "set_channel" && forwardedChat?.id && isOwner(userId, env)) {
     const detectedId = forwardedChat.username ? `@${forwardedChat.username}` : String(forwardedChat.id);
     updateSettings({ channelId: detectedId });
@@ -230,6 +242,19 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
 
   if (activeFlow?.type === "onboarding_audit" && forwardedChat?.id) {
     await handleOnboardingAuditFlow({ userId, chatId, text: "", forwardedChat, env, sendMessageFn: sendMessage });
+    return;
+  }
+
+  if (activeFlow?.type === "ws_channel_add" && forwardedChat?.id) {
+    await handleWorkspaceTextFlow({
+      userId,
+      chatId,
+      text: "",
+      forwardedChat,
+      flow: activeFlow,
+      env,
+      sendMessageFn: sendMessage
+    });
     return;
   }
 
