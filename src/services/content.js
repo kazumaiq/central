@@ -85,6 +85,7 @@ import {
 import { consumeSectionHint } from "../ui/hints.js";
 import { esc, renderCard, renderErrorCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { generateShortId, stripHtml, truncate } from "../utils/format.js";
+import { handleTenantPublishCallback } from "./tenant-publish.js";
 
 // Backward-compatible alias + full 16 formats registry
 export const POST_TEMPLATES = {
@@ -106,8 +107,82 @@ export function normalizeTelegramPostHtml(raw = "") {
   return sanitizeTelegramHtml(raw);
 }
 
+export const NODERA_CONTENT_FORMATS = {
+  news: {
+    id: "news",
+    icon: "⚡",
+    title: "Новость проекта",
+    shortTitle: "Новость",
+    hint: "Опишите, что нового произошло в проекте, продукте или канале — и почему это важно для аудитории.",
+    instruction: "Напиши живую новость проекта: сильный заголовок, суть в 1–2 строки, <blockquote> с 3–4 ключевыми фактами и понятный CTA."
+  },
+  announce: {
+    id: "announce",
+    icon: "📣",
+    title: "Анонс",
+    shortTitle: "Анонс",
+    hint: "Укажите, что вы анонсируете (запуск, событие, продукт, акция), дату/условия и куда переходить.",
+    instruction: "Оформи чёткий анонс: самое важное в первой строке, условия и детали в <blockquote>, в финале — ясный CTA."
+  },
+  case_review: {
+    id: "case_review",
+    icon: "🏆",
+    title: "Разбор кейса",
+    shortTitle: "Кейс",
+    hint: "Расскажите задачу, что именно сделали и какой получили результат (только реальные факты).",
+    instruction: "Оформи структурированный кейс: задача → действия → подтверждённый результат в <blockquote> → практический вывод."
+  },
+  edu: {
+    id: "edu",
+    icon: "🧠",
+    title: "Гайд / инструкция",
+    shortTitle: "Гайд",
+    hint: "Напишите тему разбора, главную проблему аудитории и 2–5 ключевых тезисов.",
+    instruction: "Собери практичный мини-гайд: заголовок-проблема, 3–5 конкретных шагов, главная мысль и CTA сохранить пост."
+  },
+  poll_post: {
+    id: "poll_post",
+    icon: "🗳",
+    title: "Опрос и обсуждение",
+    shortTitle: "Опрос",
+    hint: "Напишите тему или спорный вопрос для обсуждения с подписчиками.",
+    instruction: "Напиши вовлекающий пост-вопрос: короткая подводка, 2–3 тезиса или варианта в <blockquote> и открытый вопрос в конце."
+  },
+  contest: {
+    id: "contest",
+    icon: "🎁",
+    title: "Розыгрыш / активность",
+    shortTitle: "Активность",
+    hint: "Укажите приз/повод, простые условия участия и дату подведения итогов.",
+    instruction: "Оформи понятный пост-активность: заголовок, что можно получить, шаги участия в <blockquote>, дедлайн жирным и CTA."
+  },
+  best_comp: {
+    id: "best_comp",
+    icon: "🔥",
+    title: "Подборка материалов",
+    shortTitle: "Подборка",
+    hint: "Укажите тему подборки и список пунктов/ссылок, которые нужно красиво оформить.",
+    instruction: "Собери компактную подборку: цепляющий заголовок, короткий заход, список пунктов с пользой в одну строку и CTA сохранить."
+  },
+  stream_results: {
+    id: "stream_results",
+    icon: "📊",
+    title: "Итоги недели",
+    shortTitle: "Итоги",
+    hint: "Перечислите главные события, достижения или цифры за период (только реальные факты).",
+    instruction: "Оформи наглядные итоги периода: заголовок, 1 строка-резюме, главные пункты в <blockquote> и вывод с вопросом к аудитории."
+  }
+};
+
 function isNoderaCustomer(userId, env = {}) {
   return isMultiTenantActive(env) && !isOwner(userId, env);
+}
+
+function resolveFormat(formatKey, nodera = false) {
+  if (nodera) {
+    return NODERA_CONTENT_FORMATS[formatKey] || NODERA_CONTENT_FORMATS.news;
+  }
+  return POST_TEMPLATES[formatKey] || CONTENT_FORMATS.release;
 }
 
 function parseHeadlinesAndPost(aiRaw = "", fallbackUrl = "", { nodera = false } = {}) {
@@ -161,10 +236,10 @@ export async function generateStructuredPost({
   userId
 }) {
   const nodera = isNoderaCustomer(userId, env);
-  const tpl = POST_TEMPLATES[formatKey] || CONTENT_FORMATS.news;
+  const tpl = resolveFormat(formatKey, nodera);
   const prompt = [
     `Формат публикации: ${tpl.title} (#${tpl.num || 1}).`,
-    `Задача: ${tpl.blueprint}`,
+    `Задача: ${tpl.blueprint || tpl.instruction}`,
     ...(layoutHintFor(tpl.id || formatKey) ? [`Структура именно для этого типа поста (не используй один и тот же шаблон):\n${layoutHintFor(tpl.id || formatKey)}`] : []),
     `Проверенные входные данные:\n${brief}`,
     ...(primaryUrl ? [`Основная ссылка публикации (обязательно встрой кликабельно через <a href="${primaryUrl}">...</a>): ${primaryUrl}`] : []),
@@ -333,7 +408,7 @@ export function buildCategoryFormatsView(categoryId, { isNoderaTenant = false } 
   const registry = isNoderaTenant ? NODERA_FORMAT_CATEGORIES : FORMAT_CATEGORIES;
   const cat = registry[categoryId];
   if (!cat) return buildFormatCategoriesView({ isNoderaTenant });
-  const list = cat.formats.map((id) => CONTENT_FORMATS[id]).filter(Boolean);
+  const list = cat.formats.map((id) => resolveFormat(id, isNoderaTenant)).filter(Boolean);
   const rows = [];
   for (let i = 0; i < list.length; i += 2) {
     rows.push(list.slice(i, i + 2).map((f) => btn(`${f.icon} ${f.shortTitle}`, `cs:new:${f.id}`)));
@@ -573,14 +648,30 @@ export async function buildChannelSelectionView(userId, env = {}, draftId = null
 }
 
 export async function buildDraftPreviewScreen(draft, userId, env = {}) {
-  const tpl = POST_TEMPLATES[draft.templateKey] || CONTENT_FORMATS.release;
   const owner = isOwner(userId, env);
+  const nodera = isNoderaCustomer(userId, env);
+  const tpl = resolveFormat(draft.templateKey, nodera);
   const hasMedia = Boolean(draft.photoFileId || draft.coverUrl);
-  const targetChannel = await resolveDraftTargetChannel(draft, userId, env);
+
+  let targetChannel = null;
+  let channelLine = "";
+  if (nodera) {
+    const ctx = await resolveWorkspaceContext(env, { id: userId });
+    const wsChannels = ctx?.repo ? await ctx.repo.listChannels() : [];
+    const primary = wsChannels.find((c) => Number(c.enabled) && c.chat_id && c.channel_type !== "test") || wsChannels.find((c) => Number(c.enabled) && c.chat_id);
+    channelLine = primary
+      ? `${primary.channel_type === "test" ? "🧪" : "📡"} <b>Канал:</b> ${esc(primary.title)} (<code>${esc(primary.chat_id)}</code>)`
+      : "📡 <b>Канал:</b> не подключён (можно добавить в «Мои каналы»)";
+  } else {
+    targetChannel = await resolveDraftTargetChannel(draft, userId, env);
+    channelLine = targetChannel
+      ? `${channelBadgeIcon(targetChannel)} <b>Активный канал:</b> ${esc(targetChannel.title)} (<code>${esc(targetChannel.chatId || "не задан")}</code>)${draft.channelLocked ? " 🔒" : ""}`
+      : "📡 <b>Активный канал:</b> не выбран";
+  }
 
   const statusBadge =
     draft.status === "published"
-      ? "🟢 Опубликовано в основной"
+      ? "🟢 Опубликовано"
       : draft.status === "tested"
         ? "🧪 Проверено в тестовом"
         : "🟡 Черновик (ждёт подтверждения)";
@@ -588,12 +679,8 @@ export async function buildDraftPreviewScreen(draft, userId, env = {}) {
   const metaBadges = [
     statusBadge,
     hasMedia ? "🖼 С обложкой" : "📝 Текстовый пост",
-    ...(draft.platform ? [`🎵 ${draft.platform}`] : [])
+    ...(draft.platform && !nodera ? [`🎵 ${draft.platform}`] : [])
   ].join(" · ");
-
-  const channelLine = targetChannel
-    ? `${channelBadgeIcon(targetChannel)} <b>Активный канал:</b> ${esc(targetChannel.title)} (<code>${esc(targetChannel.chatId || "не задан")}</code>)${draft.channelLocked ? " 🔒" : ""}`
-    : "📡 <b>Активный канал:</b> не выбран";
 
   const safeText = sanitizeTelegramHtml(draft.text || "");
   const verdict = validatePostHtml(safeText, { hasMedia });
@@ -610,11 +697,12 @@ export async function buildDraftPreviewScreen(draft, userId, env = {}) {
       `<i>${formatValidationLine(verdict)}</i>`,
       channelLine,
       hasMedia
-        ? "<i>🖼 Обложка прикреплена (нажми «👁 Предпросмотр» для проверки реального фото-поста или «🖼 Изображение» для замены).</i>"
-        : "<i>Отредактируй текст, прикрепи обложку или выбери канал отправки кнопками ниже:</i>"
+        ? "<i>🖼 Обложка прикреплена (нажмите «👁 Предпросмотр» для проверки фото-поста или «🖼 Изображение» для замены).</i>"
+        : "<i>Отредактируйте текст, прикрепите обложку или опубликуйте кнопками ниже:</i>"
     ].join("\n"),
     replyMarkup: contentPreviewKeyboard(draft.id, {
       isOwnerUser: owner,
+      isNoderaTenant: nodera,
       targetChannel,
       canUndo: (draft.history || []).length > 0
     })
@@ -1040,6 +1128,11 @@ function parseChannelAndDraftId(rawSuffix = "") {
 }
 
 export async function handleContentCallback({ queryId, userId, chatId, messageId, data, env }) {
+  if (data === "cs:th" || data.startsWith("cs:tp:")) {
+    await handleTenantPublishCallback({ queryId, userId, chatId, messageId, data, env });
+    return;
+  }
+
   if (data === "cs:home") {
     clearActiveFlow(userId);
     navigateTo(userId, "cs:home");
@@ -1322,9 +1415,10 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
   }
 
   if (data === "cs:drafts") {
+    const nodera = isNoderaCustomer(userId, env);
     const drafts = listDraftsForUser(userId).slice(0, 7);
     const rows = drafts.map((d) => {
-      const tpl = POST_TEMPLATES[d.templateKey] || CONTENT_FORMATS.release;
+      const tpl = resolveFormat(d.templateKey, nodera);
       return [btn(`${tpl.icon} ${truncate(stripHtml(d.text).replace(/\s+/g, " "), 28)}`, `cs:prv:${d.id}`)];
     });
     rows.push(navRow("cs:home"));
@@ -1375,7 +1469,8 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
 
-    const tpl = POST_TEMPLATES[rawKey];
+    const nodera = isNoderaCustomer(userId, env);
+    const tpl = nodera ? NODERA_CONTENT_FORMATS[rawKey] : POST_TEMPLATES[rawKey];
     if (!tpl) {
       await answerCallbackQuery(env, queryId, "Формат не найден");
       return;
@@ -1472,7 +1567,8 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       return;
     }
     clearActiveFlow(userId);
-    const targetChannel = await resolveDraftTargetChannel(draft, userId, env);
+    const nodera = isNoderaCustomer(userId, env);
+    const targetChannel = nodera ? null : await resolveDraftTargetChannel(draft, userId, env);
     const media = draft.photoFileId || draft.coverUrl;
     if (media) {
       const previewText = sanitizeTelegramHtml(draft.text || "");
@@ -1487,6 +1583,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       await sendPhoto(env, chatId, media, previewText, {
         replyMarkup: contentPreviewKeyboard(draft.id, {
           isOwnerUser: isOwner(userId, env),
+          isNoderaTenant: nodera,
           targetChannel,
           canUndo: (draft.history || []).length > 0
         })
@@ -1580,6 +1677,7 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       await answerCallbackQuery(env, queryId, "Черновик не найден", true);
       return;
     }
+    const nodera = isNoderaCustomer(userId, env);
     setActiveFlow(userId, { type: "content_link_edit", draftId });
     await answerCallbackQuery(env, queryId, "Отправь новую ссылку");
     await editMessageText(
@@ -1589,7 +1687,9 @@ export async function handleContentCallback({ queryId, userId, chatId, messageId
       [
         renderHeader("🔗 Изменить ссылку", "Content Studio"),
         draft.primaryUrl ? `Текущая ссылка: <code>${esc(draft.primaryUrl)}</code>\n` : "",
-        "Отправь новый URL (например, смарт-ссылку CXRNER LINK или площадку):"
+        nodera
+          ? "Отправьте новый URL (сайт, Telegram-канал или любую ссылку):"
+          : "Отправь новый URL (например, смарт-ссылку CXRNER LINK или площадку):"
       ].join("\n"),
       { replyMarkup: inlineKeyboard([[btn("⬅️ Назад к превью", `cs:prv:${draft.id}`)]]) }
     );
@@ -2368,7 +2468,7 @@ export async function handleContentBriefFlow({ userId, chatId, text, flow, env, 
   clearActiveFlow(userId);
   const nodera = isNoderaCustomer(userId, env);
   const templateKey = flow?.templateKey || (nodera ? "news" : "release");
-  const tpl = POST_TEMPLATES[templateKey] || (nodera ? CONTENT_FORMATS.news : CONTENT_FORMATS.release);
+  const tpl = resolveFormat(templateKey, nodera);
   recordEvent("content_generate", tpl.title, userId);
 
   const waitMsg = await sendMessageFn(

@@ -1,6 +1,4 @@
 import { generateReply } from "../ai/gemini.js";
-import { generateWorkspaceAiReply } from "../ai/workspace-ai.js";
-import { resolveWorkspaceContext } from "../core/context.js";
 import {
   clearOwnerChatHistoryInD1,
   persistOwnerChatTurnToD1,
@@ -21,8 +19,10 @@ import {
 import { answerCallbackQuery, editMessageText, sendChatAction } from "../telegram/api.js";
 import { aiAssistantKeyboard, aiReplyKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { consumeSectionHint } from "../ui/hints.js";
-import { esc, renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
+import { renderCard, renderHeader, renderKeyValues, renderScreen } from "../ui/theme.js";
 import { isMultiTenantActive } from "./nodera-ui.js";
+import { formatAiAnswerHtml } from "./editorial.js";
+import { answerNoderaPrompt } from "./nodera-ai.js";
 
 function isNoderaCustomer(userId, env = {}) {
   return isMultiTenantActive(env) && !isOwner(userId, env);
@@ -39,11 +39,11 @@ const QUICK_PROMPTS = {
 
 const NODERA_QUICK_PROMPTS = {
   ideas:
-    "Предложи 5 сильных идей публикаций для моего Telegram-канала с учётом профиля и аудитории проекта: заголовок, угол подачи и формат (разбор, кейс, опрос, пост-инструкция).",
+    "Дай 5 готовых идей постов для моего Telegram-канала прямо сейчас. Для каждой: <b>рабочий заголовок</b>, угол подачи в одну строку и формат (разбор, кейс, опрос, инструкция, подборка). Если ниша не очевидна — предложи универсально сильные идеи, которые легко адаптировать. В конце — один короткий вопрос, чтобы следующая подборка стала точнее.",
   promo:
-    "Предложи 3 реалистичные механики органического роста и вовлечения для моего Telegram-канала без лишней воды и без выдуманной статистики.",
+    "Дай 3 реалистичные механики органического роста и вовлечения для моего Telegram-канала без бюджета: что именно сделать, как это выглядит на практике и первый шаг на сегодня. Без выдуманной статистики.",
   summary:
-    "Сделай краткий план работы с контентом и вовлечением аудитории моего проекта на ближайшую неделю: 3 приоритетных шага."
+    "Составь план контента и вовлечения на ближайшую неделю: 3 приоритетных шага, для каждого — что опубликовать или сделать и зачем. Сразу готовый план, без встречных вопросов."
 };
 
 export function buildAiHomeView(userId, env = {}) {
@@ -103,21 +103,22 @@ async function executeQuickAiPrompt({ prompt, userId, chatId, messageId, env }) 
   );
   await sendChatAction(env, chatId, "typing");
 
+  const settings = getSettings(env);
+  let bodyHtml;
   let answer = "";
+  let answered = true;
+
   if (nodera) {
-    const ctx = await resolveWorkspaceContext(env, { id: userId });
-    if (ctx?.workspace) {
-      const res = await generateWorkspaceAiReply(ctx, prompt, env);
-      answer = res.reply;
-    } else {
-      answer = await generateReply(prompt, env, { userId });
-    }
+    const res = await answerNoderaPrompt({ userId, from: { id: userId }, prompt, env });
+    bodyHtml = res.text;
+    answer = res.plain;
+    answered = res.ok;
   } else {
     answer = await generateReply(prompt, env, { userId });
+    bodyHtml = formatAiAnswerHtml(answer);
   }
 
-  const settings = getSettings(env);
-  if (settings.enableHistory) {
+  if (settings.enableHistory && answered && answer) {
     appendChatTurn(userId, "user", prompt);
     appendChatTurn(userId, "model", answer);
     if (!nodera) {
@@ -129,7 +130,7 @@ async function executeQuickAiPrompt({ prompt, userId, chatId, messageId, env }) 
     }
   }
 
-  await editMessageText(env, chatId, messageId, `${brandIcon} <b>${brandLabel}</b>\n\n${esc(answer)}`, {
+  await editMessageText(env, chatId, messageId, `${brandIcon} <b>${brandLabel}</b>\n\n${bodyHtml}`, {
     parseMode: "HTML",
     replyMarkup: aiReplyKeyboard()
   });

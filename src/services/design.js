@@ -16,6 +16,7 @@ import {
 import { btn, designStudioKeyboard, inlineKeyboard, navRow } from "../ui/keyboards.js";
 import { consumeSectionHint } from "../ui/hints.js";
 import { esc, renderCard, renderHeader, renderScreen } from "../ui/theme.js";
+import { formatAiAnswerHtml } from "./editorial.js";
 import { isMultiTenantActive } from "./nodera-ui.js";
 
 function isNoderaCustomer(userId, env = {}) {
@@ -155,6 +156,8 @@ async function generateDesignOutput({ toolKey, brief, env, userId }) {
     temperature: 0.8,
     maxOutputTokens: 1300,
     skipHistory: true,
+    rawPromptOnly: nodera,
+    skipDbContext: nodera,
     isInternalTask: true
   });
 
@@ -224,12 +227,12 @@ export async function handleDesignCallback({ queryId, userId, chatId, messageId,
       userId
     });
 
-    const tool = DESIGN_TOOLS[job.toolKey] || DESIGN_TOOLS.cover;
+    const tool = registry[job.toolKey] || registry.cover;
     await editMessageText(
       env,
       chatId,
       messageId,
-      [renderHeader(`${tool.icon} ${tool.title}`, "Design Studio · Новый вариант"), esc(output)].join("\n\n"),
+      [renderHeader(`${tool.icon} ${tool.title}`, "Design Studio · Новый вариант"), formatAiAnswerHtml(output)].join("\n\n"),
       {
         replyMarkup: inlineKeyboard([
           [btn("🔄 Ещё варианты", "ds:regen"), btn("📋 Для копирования", "ds:copy")],
@@ -256,7 +259,7 @@ export async function handleDesignCallback({ queryId, userId, chatId, messageId,
   }
 }
 
-handleDesignCallback.renderScreen = async () => buildDesignHomeView(userId, env);
+handleDesignCallback.renderScreen = async (_screenName, userId, env) => buildDesignHomeView(userId, env);
 
 export async function handleDesignBriefFlow({ userId, chatId, text, flow, env, sendMessageFn }) {
   const rl = checkRateLimit(userId, "ai");
@@ -266,8 +269,10 @@ export async function handleDesignBriefFlow({ userId, chatId, text, flow, env, s
   }
 
   clearActiveFlow(userId);
+  const nodera = isNoderaCustomer(userId, env);
+  const registry = nodera ? NODERA_DESIGN_TOOLS : DESIGN_TOOLS;
   const toolKey = flow?.toolKey || "cover";
-  const tool = DESIGN_TOOLS[toolKey] || DESIGN_TOOLS.cover;
+  const tool = registry[toolKey] || registry.cover;
   recordEvent("design_generate", tool.title, userId);
 
   const waitMsg = await sendMessageFn(
@@ -282,7 +287,7 @@ export async function handleDesignBriefFlow({ userId, chatId, text, flow, env, s
     env,
     chatId,
     waitMsg?.result?.message_id,
-    [renderHeader(`${tool.icon} ${tool.title}`, "Design Studio"), esc(output)].join("\n\n"),
+    [renderHeader(`${tool.icon} ${tool.title}`, "Design Studio"), formatAiAnswerHtml(output)].join("\n\n"),
     {
       replyMarkup: inlineKeyboard([
         [btn("🔄 Ещё варианты", "ds:regen"), btn("📋 Для копирования", "ds:copy")],

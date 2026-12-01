@@ -171,16 +171,40 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
     return;
   }
 
-  if (data === "ws:channels") {
-    await answerCallbackQuery(env, queryId);
+  const PROJECT_TYPE_RU = {
+    telegram_channel: "Telegram-канал",
+    business: "Бизнес / сервис",
+    media: "Медиа / блог",
+    community: "Сообщество",
+    creator: "Автор / эксперт",
+    shop: "Магазин / e-commerce",
+    education: "Образование / курсы",
+    music_label: "Музыкальный лейбл",
+    other: "Универсальный проект"
+  };
+
+  const MEMORY_CATEGORY_RU = {
+    project_identity: "О проекте",
+    user_preferences: "Предпочтения",
+    brand_voice: "Стиль",
+    important_decisions: "Решения",
+    recurring_processes: "Процессы",
+    business_knowledge: "База знаний",
+    conversation_summaries: "Итоги"
+  };
+
+  const renderChannelsScreen = async () => {
     const channels = await ctx.repo.listChannels();
     const lines =
       channels.length > 0
         ? channels.map(
             (c) =>
-              `${c.channel_type === "test" ? "🧪" : "📡"} <b>${esc(c.title)}</b> (<code>${esc(c.chat_id || "—")}</code>) · ${esc(c.connection_status)}`
+              `${c.channel_type === "test" ? "🧪" : "📡"} <b>${esc(c.title)}</b> (<code>${esc(c.chat_id || "—")}</code>) · ${c.connection_status === "connected" ? "🟢 готов" : "🟡 ждёт прав бота"}`
           )
         : ["Каналы пока не подключены. Добавьте основной или тестовый канал ниже — либо работайте с черновиками без канала."];
+    const delRows = channels.slice(0, 4).map((c) => [
+      btn(`🗑 Удалить ${String(c.title || c.chat_id).slice(0, 22)}`, `ws:ch:del:${c.id}`, { style: "danger" })
+    ]);
     await editMessageText(
       env,
       chatId,
@@ -194,10 +218,90 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
       {
         replyMarkup: inlineKeyboard([
           [btn("➕ Основной канал", "ws:ch:add:production", { style: "primary" }), btn("🧪 Тестовый канал", "ws:ch:add:test")],
+          ...delRows,
           navRow("nav:home", false)
         ])
       }
     );
+  };
+
+  const renderTasksScreen = async () => {
+    const tasks = await ctx.repo.listTasks();
+    const lines =
+      tasks.length > 0
+        ? tasks.slice(0, 10).map((t, i) => `${t.status === "done" ? "✅" : "🟣"} <b>${i + 1}. ${esc(t.title)}</b>`)
+        : ["Задач пока нет. Нажмите «➕ Новая задача», чтобы добавить первую."];
+    const delButtons = tasks.slice(0, 6).map((t, i) => btn(`✅ #${i + 1}`, `ws:task:del:${t.id}`));
+    const delRows = [];
+    for (let i = 0; i < delButtons.length; i += 3) {
+      delRows.push(delButtons.slice(i, i + 3));
+    }
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Задачи и память AI",
+        subtitle: ctx.workspace.name,
+        sections: [renderCard(lines)],
+        action: tasks.length > 0 ? "Нажмите номер задачи, чтобы закрыть её:" : undefined
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("➕ Новая задача", "ws:task:add", { style: "success" }), btn("🧠 Память AI", "ws:memory", { style: "primary" })],
+          ...delRows,
+          navRow("nav:home", false)
+        ])
+      }
+    );
+  };
+
+  const renderMemoryScreen = async () => {
+    const memories = await ctx.repo.listMemories();
+    const lines =
+      memories.length > 0
+        ? memories
+            .slice(0, 8)
+            .map(
+              (m, i) =>
+                `<b>${i + 1}.</b> 🧠 <b>[${esc(MEMORY_CATEGORY_RU[m.category] || m.category)}]</b> ${esc(m.content.slice(0, 100))}`
+            )
+        : ["Память AI пока пуста. Добавьте важные факты, правила стиля или ссылки вашего проекта."];
+    const delButtons = memories.slice(0, 6).map((m, i) => btn(`🗑 #${i + 1}`, `ws:mem:del:${m.id}`));
+    const delRows = [];
+    for (let i = 0; i < delButtons.length; i += 3) {
+      delRows.push(delButtons.slice(i, i + 3));
+    }
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Постоянная память AI",
+        subtitle: `Изолирована для «${ctx.workspace.name}»`,
+        sections: [renderCard(lines)]
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("➕ Запомнить факт", "ws:mem:add", { style: "success" })],
+          ...delRows,
+          navRow("ws:tasks")
+        ])
+      }
+    );
+  };
+
+  if (data === "ws:channels") {
+    await answerCallbackQuery(env, queryId);
+    await renderChannelsScreen();
+    return;
+  }
+
+  if (data.startsWith("ws:ch:del:")) {
+    const chId = data.slice("ws:ch:del:".length);
+    const deleted = await ctx.repo.deleteChannel(chId);
+    await answerCallbackQuery(env, queryId, deleted ? "🗑 Канал удалён" : "Канал не найден");
+    await renderChannelsScreen();
     return;
   }
 
@@ -234,27 +338,15 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
 
   if (data === "ws:tasks") {
     await answerCallbackQuery(env, queryId);
-    const tasks = await ctx.repo.listTasks();
-    const lines =
-      tasks.length > 0
-        ? tasks.slice(0, 10).map((t, i) => `${t.status === "done" ? "✅" : "🟣"} <b>${i + 1}. ${esc(t.title)}</b>`)
-        : ["Задач пока нет. Нажмите «➕ Новая задача», чтобы добавить первую."];
-    await editMessageText(
-      env,
-      chatId,
-      messageId,
-      renderScreen({
-        title: "Задачи и память AI",
-        subtitle: ctx.workspace.name,
-        sections: [renderCard(lines)]
-      }),
-      {
-        replyMarkup: inlineKeyboard([
-          [btn("➕ Новая задача", "ws:task:add", { style: "success" }), btn("🧠 Память AI", "ws:memory", { style: "primary" })],
-          navRow("nav:home", false)
-        ])
-      }
-    );
+    await renderTasksScreen();
+    return;
+  }
+
+  if (data.startsWith("ws:task:del:")) {
+    const taskId = data.slice("ws:task:del:".length);
+    const deleted = await ctx.repo.deleteTask(taskId);
+    await answerCallbackQuery(env, queryId, deleted ? "✅ Задача закрыта" : "Задача не найдена");
+    await renderTasksScreen();
     return;
   }
 
@@ -276,27 +368,15 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
 
   if (data === "ws:memory") {
     await answerCallbackQuery(env, queryId);
-    const memories = await ctx.repo.listMemories();
-    const lines =
-      memories.length > 0
-        ? memories.slice(0, 8).map((m) => `🧠 <b>[${esc(m.category)}]</b> ${esc(m.content.slice(0, 100))}`)
-        : ["Память AI пока пуста. Добавьте важные факты, правила стиля или ссылки вашего проекта."];
-    await editMessageText(
-      env,
-      chatId,
-      messageId,
-      renderScreen({
-        title: "Постоянная память AI",
-        subtitle: `Изолирована для «${ctx.workspace.name}»`,
-        sections: [renderCard(lines)]
-      }),
-      {
-        replyMarkup: inlineKeyboard([
-          [btn("➕ Запомнить факт", "ws:mem:add", { style: "success" })],
-          navRow("ws:tasks")
-        ])
-      }
-    );
+    await renderMemoryScreen();
+    return;
+  }
+
+  if (data.startsWith("ws:mem:del:")) {
+    const memId = data.slice("ws:mem:del:".length);
+    const deleted = await ctx.repo.deleteMemory(memId);
+    await answerCallbackQuery(env, queryId, deleted ? "🗑 Факт удалён" : "Запись не найдена");
+    await renderMemoryScreen();
     return;
   }
 
@@ -371,10 +451,39 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
     return;
   }
 
+  if (data === "ws:profile:edit") {
+    setActiveFlow(userId, { type: "ws_profile_edit" });
+    await answerCallbackQuery(env, queryId);
+    await editMessageText(
+      env,
+      chatId,
+      messageId,
+      renderScreen({
+        title: "Настроить профиль проекта",
+        subtitle: ctx.workspace.name,
+        sections: [
+          renderCard([
+            "Отправьте описание проекта одним сообщением (1–3 строки):",
+            "• <b>1-я строка:</b> название проекта",
+            "• <b>2-я строка:</b> тема / продукт / ниша",
+            "• <b>3-я строка (по желанию):</b> кто ваша аудитория"
+          ])
+        ]
+      }),
+      { replyMarkup: inlineKeyboard([navRow("ws:settings")]) }
+    );
+    return;
+  }
+
   if (data === "ws:growth" || data === "ws:settings") {
     await answerCallbackQuery(env, queryId);
     const profile = await ctx.repo.getAiProfile();
     const isGrowth = data === "ws:growth";
+    const rawNiche = profile?.industry || ctx.workspace.project_type || "other";
+    const nicheLabel = PROJECT_TYPE_RU[rawNiche] || rawNiche;
+    const desc = profile?.project_description || ctx.workspace.description || "не указано";
+    const audience = profile?.target_audience || ctx.workspace.target_audience || "";
+
     await editMessageText(
       env,
       chatId,
@@ -385,16 +494,19 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
         sections: [
           renderCard([
             renderKeyValues([
-              ["Ниша проекта", esc(profile?.industry || ctx.workspace.project_type)],
-              ["Язык", esc(ctx.workspace.language || "ru")],
-              ["AI-движок", esc(profile?.provider || "gemini")]
+              ["Ниша проекта", esc(nicheLabel)],
+              ["О проекте", esc(desc.slice(0, 120))],
+              ...(audience ? [["Аудитория", esc(audience.slice(0, 100))]] : []),
+              ["Язык", esc(ctx.workspace.language || "ru")]
             ])
           ])
         ]
       }),
       {
         replyMarkup: inlineKeyboard([
-          ...(isGrowth ? [[btn("🔍 AI-аудит канала", "onb:audit", { style: "success" }), btn("📣 План роста", "ai:quick:promo")]] : []),
+          ...(isGrowth
+            ? [[btn("🔍 AI-аудит канала", "onb:audit", { style: "success" }), btn("📣 План роста", "ai:quick:promo")]]
+            : [[btn("✏️ Настроить проект", "ws:profile:edit", { style: "primary" })]]),
           [btn("🧠 Память AI", "ws:memory", { style: "primary" }), btn("💎 Подписка", "ws:billing")],
           navRow("nav:home", false)
         ])
@@ -502,6 +614,48 @@ export async function handleWorkspaceTextFlow({ userId, chatId, text, forwardedC
     return;
   }
 
+  if (flow.type === "ws_profile_edit") {
+    const lines = String(text || "")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const nextName = (lines[0] || ctx.workspace.name).slice(0, 80);
+    const nextDesc = (lines[1] || (lines.length === 1 ? lines[0] : "")).slice(0, 400);
+    const nextAudience = (lines.slice(2).join(" ") || "").slice(0, 300);
+    const ts = new Date().toISOString();
+
+    await ctx.repo.db
+      .prepare("UPDATE workspaces SET name = ?, description = ?, target_audience = ?, updated_at = ? WHERE id = ?")
+      .bind(nextName, nextDesc, nextAudience, ts, ctx.workspace.id)
+      .run();
+    await ctx.repo.upsertAiProfile({
+      projectDescription: nextDesc,
+      ...(nextAudience ? { targetAudience: nextAudience } : {})
+    });
+
+    await sendMessageFn(
+      env,
+      chatId,
+      renderScreen({
+        title: "Профиль проекта обновлён",
+        subtitle: nextName,
+        sections: [
+          renderCard([
+            `✅ <b>Название:</b> ${esc(nextName)}`,
+            ...(nextDesc ? [`📝 <b>О проекте:</b> ${esc(nextDesc)}`] : []),
+            ...(nextAudience ? [`👥 <b>Аудитория:</b> ${esc(nextAudience)}`] : [])
+          ])
+        ]
+      }),
+      {
+        replyMarkup: inlineKeyboard([
+          [btn("⚙️ Настройки", "ws:settings", { style: "primary" }), btn("🤖 AI-ассистент", "ai:home")]
+        ])
+      }
+    );
+    return;
+  }
+
   if (flow.type === "ws_channel_add") {
     try {
       const parsed = parseChannelInput(text, forwardedChat);
@@ -550,6 +704,12 @@ export async function handleWorkspaceTextFlow({ userId, chatId, text, forwardedC
         }
       );
     } catch (err) {
+      const code = String(err?.message || "");
+      const friendlyWhat = code.includes("DUPLICATE_CHAT_ID_IN_WORKSPACE")
+        ? "Этот канал уже подключён в другом слоте (основном или тестовом)."
+        : code.includes("INVALID_CHANNEL_CHAT_ID")
+          ? "Не удалось распознать адрес канала."
+          : "Не удалось сохранить канал.";
       await sendMessageFn(
         env,
         chatId,
@@ -557,7 +717,7 @@ export async function handleWorkspaceTextFlow({ userId, chatId, text, forwardedC
           title: "Канал не добавлен",
           sections: [
             renderErrorCard({
-              what: err?.message || "Некорректный ID",
+              what: friendlyWhat,
               fix: "отправьте @username, ссылку t.me/..., ID -100... или перешлите любой пост из канала."
             })
           ]

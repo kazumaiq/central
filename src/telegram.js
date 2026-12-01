@@ -57,7 +57,8 @@ import {
 } from "./services/design.js";
 import { handleAnalyticsCallback } from "./services/analytics.js";
 import { handleAutopilotCallback } from "./services/autopilot.js";
-import { generateWorkspaceAiReply } from "./ai/workspace-ai.js";
+import { answerNoderaPrompt } from "./services/nodera-ai.js";
+import { formatAiAnswerHtml } from "./services/editorial.js";
 import { resolveWorkspaceContext } from "./core/context.js";
 import {
   handleWorkspaceCallback,
@@ -172,6 +173,9 @@ registerFlowHandler("ws_mem_add", (ctx) =>
   handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("ws_channel_add", (ctx) =>
+  handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
+);
+registerFlowHandler("ws_profile_edit", (ctx) =>
   handleWorkspaceTextFlow({ ...ctx, sendMessageFn: sendMessage })
 );
 registerFlowHandler("onboarding_audit", (ctx) =>
@@ -501,21 +505,22 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   );
   await sendChatAction(env, chatId, "typing");
 
+  const settings = getSettings(env);
+  let bodyHtml;
   let answer = "";
+  let answered = true;
+
   if (noderaCustomer) {
-    const ctx = await resolveWorkspaceContext(env, message.from || { id: userId });
-    if (ctx?.workspace) {
-      const res = await generateWorkspaceAiReply(ctx, prompt, env);
-      answer = res.reply;
-    } else {
-      answer = await generateReply(prompt, env, { userId });
-    }
+    const res = await answerNoderaPrompt({ userId, from: message.from || { id: userId }, prompt, env });
+    bodyHtml = res.text;
+    answer = res.plain;
+    answered = res.ok;
   } else {
     answer = await generateReply(prompt, env, { userId });
+    bodyHtml = formatAiAnswerHtml(answer);
   }
 
-  const settings = getSettings(env);
-  if (settings.enableHistory) {
+  if (settings.enableHistory && answered && answer) {
     appendChatTurn(userId, "user", prompt);
     appendChatTurn(userId, "model", answer);
     if (!noderaCustomer) {
@@ -528,7 +533,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
   }
 
   const statusMsgId = statusMsg?.result?.message_id;
-  await editMessageText(env, chatId, statusMsgId, `${aiIcon} <b>${aiBrand}</b>\n\n${esc(answer)}`, {
+  await editMessageText(env, chatId, statusMsgId, `${aiIcon} <b>${aiBrand}</b>\n\n${bodyHtml}`, {
     parseMode: "HTML",
     replyMarkup: aiReplyKeyboard()
   });

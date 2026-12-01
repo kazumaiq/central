@@ -160,6 +160,29 @@ export function sanitizeTelegramHtml(raw = "") {
     .trim();
 }
 
+/**
+ * Renders a free-form AI answer as safe Telegram HTML for a chat message:
+ * converts stray Markdown, balances tags and never exceeds Telegram's message limit
+ * (cut at a paragraph/sentence boundary, never mid-tag).
+ */
+export function formatAiAnswerHtml(raw = "", { limit = 3600 } = {}) {
+  let source = String(raw || "").trim();
+  if (!source) return "";
+  let html = sanitizeTelegramHtml(source);
+  if (visibleLength(html) <= limit) return html;
+
+  // Cut the *source* (so tags are re-balanced by the sanitizer) at a natural boundary.
+  let cut = source.slice(0, limit);
+  const boundary = Math.max(cut.lastIndexOf("\n\n"), cut.lastIndexOf(". "), cut.lastIndexOf("\n"));
+  if (boundary > limit * 0.5) cut = cut.slice(0, boundary + 1);
+  html = sanitizeTelegramHtml(cut);
+  while (visibleLength(html) > limit && cut.length > 200) {
+    cut = cut.slice(0, Math.floor(cut.length * 0.9));
+    html = sanitizeTelegramHtml(cut);
+  }
+  return `${html}\n\n<i>…ответ сокращён. Напишите «продолжай», чтобы получить остальное.</i>`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Facts guard                                                                */
 /* -------------------------------------------------------------------------- */

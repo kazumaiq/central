@@ -130,7 +130,8 @@ export function contentStudioKeyboard({ isOwnerUser = true, isAdminUser = true, 
         btn("✨ Создать публикацию", "cs:cats", { style: "success" }),
         btn("📝 Черновики", "cs:drafts", { style: "primary" })
       ],
-      [btn("🎨 Дизайн-студия", "ds:home"), btn("📡 Мои каналы", "ws:channels")],
+      [btn("📡 Мои каналы", "ws:channels"), btn("📢 История", "cs:th")],
+      [btn("🎨 Дизайн-студия", "ds:home")],
       navRow("nav:back")
     ]);
   }
@@ -159,7 +160,7 @@ export function contentStudioKeyboard({ isOwnerUser = true, isAdminUser = true, 
 
 export function contentPreviewKeyboard(
   draftId,
-  { isOwnerUser = false, targetChannel = null, canUndo = false } = {}
+  { isOwnerUser = false, isNoderaTenant = false, targetChannel = null, canUndo = false } = {}
 ) {
   const rows = [
     [btn("✏️ Редактировать", `cs:edt:${draftId}`, { style: "primary" }), btn("👁 Предпросмотр", `cs:prv:${draftId}`, { style: "primary" })],
@@ -190,6 +191,10 @@ export function contentPreviewKeyboard(
         )
       ]);
     }
+  } else if (isNoderaTenant) {
+    rows.push([
+      btn("🚀 Опубликовать в канал", `cs:tp:go:${draftId}`, { style: "success", icon: PREMIUM_EMOJI.fire.id })
+    ]);
   }
 
   rows.push([btn("❌ Отменить", `cs:del:ask:${draftId}`, { style: "danger" })]);
