@@ -109,6 +109,18 @@
   min-height: 92vh;
   display: flex;
   align-items: center;
+  background-image:
+    radial-gradient(circle at 72% 38%, rgba(0, 214, 176, 0.14), transparent 52%),
+    linear-gradient(rgba(244, 247, 245, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 247, 245, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 56px 56px, 56px 56px;
+}
+
+.hero .btn--primary,
+.audit-shell .btn--primary,
+.pricing-card .btn--primary,
+.final-cta .btn--primary {
+  box-shadow: 0 0 28px rgba(0, 214, 176, 0.28), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .hero-grid {
