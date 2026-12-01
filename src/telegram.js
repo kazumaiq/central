@@ -60,6 +60,7 @@ import { handleAutopilotCallback } from "./services/autopilot.js";
 import { answerNoderaPrompt } from "./services/nodera-ai.js";
 import { formatAiAnswerHtml } from "./services/editorial.js";
 import { loadActiveFlowDurable, syncActiveFlowDurable } from "./db/draft-persistence.js";
+import { recordBotVisitor } from "./core/nodera-db.js";
 import { resolveWorkspaceContext } from "./core/context.js";
 import {
   handleWorkspaceCallback,
@@ -209,6 +210,7 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
 
   if (!chatId || !userId) return;
   touchUser(from);
+  await recordBotVisitor(env, from);
   await hydrateOwnerStateFromD1(userId, env);
 
   // Detect forwarded channel messages & recover durable activeFlow across Worker isolates

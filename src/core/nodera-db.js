@@ -589,8 +589,12 @@ export class NoderaPlatformRepository {
 
   async getPlatformStats() {
     const latestFilter = "rowid IN (SELECT MAX(rowid) FROM subscriptions GROUP BY workspace_id)";
-    const [users, workspaces, activeSubs, trialSubs, expiredSubs, pendingPayments, paidSum] = await Promise.all([
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const [users, new24h, new7d, workspaces, activeSubs, trialSubs, expiredSubs, pendingPayments, paidSum] = await Promise.all([
       this.db.prepare("SELECT COUNT(*) AS c FROM users").first(),
+      this.db.prepare("SELECT COUNT(*) AS c FROM users WHERE created_at >= ?").bind(since24h).first(),
+      this.db.prepare("SELECT COUNT(*) AS c FROM users WHERE created_at >= ?").bind(since7d).first(),
       this.db.prepare("SELECT COUNT(*) AS c FROM workspaces").first(),
       this.db.prepare(`SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'ACTIVE' AND ${latestFilter}`).first(),
       this.db.prepare(`SELECT COUNT(*) AS c FROM subscriptions WHERE status = 'TRIAL' AND ${latestFilter}`).first(),
@@ -599,15 +603,41 @@ export class NoderaPlatformRepository {
       this.db.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS total FROM payments WHERE status = 'paid' AND currency = 'RUB'").first()
     ]);
 
+    const totalUsers = Number(users?.c || 0);
+    const activeSubscriptions = Number(activeSubs?.c || 0);
+    const trialAccounts = Number(trialSubs?.c || 0);
+
     return {
-      totalUsers: Number(users?.c || 0),
+      totalUsers,
+      newUsers24h: Number(new24h?.c || 0),
+      newUsers7d: Number(new7d?.c || 0),
+      usersWithoutActiveSub: Math.max(0, totalUsers - activeSubscriptions - trialAccounts),
       totalWorkspaces: Number(workspaces?.c || 0),
-      activeSubscriptions: Number(activeSubs?.c || 0),
-      trialAccounts: Number(trialSubs?.c || 0),
+      activeSubscriptions,
+      trialAccounts,
       expiredSubscriptions: Number(expiredSubs?.c || 0),
       pendingPayments: Number(pendingPayments?.c || 0),
       revenueRub: Math.round(Number(paidSum?.total || 0) / 100)
     };
+  }
+
+  async listAllUsers(limit = 15, offset = 0) {
+    const res = await this.db
+      .prepare(
+        `SELECT u.id, u.telegram_id, u.username, u.first_name, u.created_at, u.updated_at,
+                w.name AS workspace_name,
+                s.status AS sub_status, s.expires_at
+         FROM users u
+         LEFT JOIN workspaces w ON w.id = u.active_workspace_id
+         LEFT JOIN subscriptions s
+           ON w.id IS NOT NULL
+          AND s.rowid = (SELECT MAX(s2.rowid) FROM subscriptions s2 WHERE s2.workspace_id = w.id)
+         ORDER BY u.created_at DESC
+         LIMIT ? OFFSET ?`
+      )
+      .bind(limit, offset)
+      .all();
+    return res.results || [];
   }
 
   async listClientSubscriptions(limit = 15) {
@@ -626,5 +656,36 @@ export class NoderaPlatformRepository {
       .bind(limit)
       .all();
     return res.results || [];
+  }
+}
+
+const visitorTouchCache = new Map();
+
+/**
+ * Persists every unique Telegram visitor into `NODERA_DB.users` (even without
+ * creating a workspace or subscription) so the Owner Panel always shows the
+ * true total user count across the whole bot.
+ */
+export async function recordBotVisitor(env = {}, from = null) {
+  const tgId = String(from?.id || "").trim();
+  if (!tgId || !env?.NODERA_DB || typeof env.NODERA_DB.prepare !== "function") return;
+  const now = Date.now();
+  const last = visitorTouchCache.get(tgId) || 0;
+  if (now - last < 5 * 60 * 1000) return;
+  visitorTouchCache.set(tgId, now);
+  if (visitorTouchCache.size > 500) {
+    const oldest = visitorTouchCache.keys().next().value;
+    if (oldest) visitorTouchCache.delete(oldest);
+  }
+  try {
+    const platform = new NoderaPlatformRepository(env.NODERA_DB, env);
+    await platform.upsertUser({
+      telegramId: tgId,
+      username: from?.username || "",
+      firstName: from?.first_name || "",
+      languageCode: from?.language_code || "ru"
+    });
+  } catch {
+    // Non-fatal: never block user interaction if visitor tracking fails
   }
 }

@@ -10,6 +10,7 @@ import {
   syncOwnerSettingsToD1
 } from "../db/personal-d1-service.js";
 import { syncActiveFlowDurable } from "../db/draft-persistence.js";
+import { recordBotVisitor } from "../core/nodera-db.js";
 import {
   clearActiveFlow,
   clearChatHistory,
@@ -84,6 +85,7 @@ export async function handleCallbackQuery(callbackQuery, env) {
   }
 
   touchUser(from);
+  await recordBotVisitor(env, from);
   await hydrateOwnerStateFromD1(userId, env);
 
   // Rate limit protection

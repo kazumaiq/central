@@ -248,6 +248,16 @@ export async function buildBotManagementView(userId, env = {}, extraCard = "") {
   const sys = getSystemState();
   const settings = getSettings(env);
   const usersArr = Array.from(sys.users.values());
+  let d1TotalUsers = null;
+  if (env.NODERA_DB && typeof env.NODERA_DB.prepare === "function") {
+    try {
+      const platform = new NoderaPlatformRepository(env.NODERA_DB, env);
+      const st = await platform.getPlatformStats();
+      d1TotalUsers = st.totalUsers;
+    } catch {
+      // Non-fatal
+    }
+  }
 
   const recentLines =
     sys.recentEvents.length > 0
@@ -261,7 +271,7 @@ export async function buildBotManagementView(userId, env = {}, extraCard = "") {
     ...(extraCard ? [extraCard] : []),
     renderCard([
       renderKeyValues([
-        ["Уникальных пользователей", String(usersArr.length)],
+        ["Всего пользователей в боте", d1TotalUsers !== null ? `${d1TotalUsers} (D1)` : String(usersArr.length)],
         ["Активных сессий в памяти", String(sys.sessions.size)],
         ["Гостевой режим", settings.guestMode === "info" ? "🟢 Визитка лейбла" : "🔒 Строгий закрытый"],
         ["Всего обработано апдейтов", String(sys.metrics.totalUpdates)]
@@ -534,7 +544,74 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
     return;
   }
 
-  if (data === "own:bot:users") {
+  if (data === "own:bot:users" || data.startsWith("own:bot:users:")) {
+    const page = data.startsWith("own:bot:users:") ? Math.max(0, Number(data.slice("own:bot:users:".length)) || 0) : 0;
+    const perPage = 15;
+
+    if (env.NODERA_DB && typeof env.NODERA_DB.prepare === "function") {
+      const platform = new NoderaPlatformRepository(env.NODERA_DB, env);
+      const [stats, list] = await Promise.all([
+        platform.getPlatformStats(),
+        platform.listAllUsers(perPage, page * perPage)
+      ]);
+      const totalPages = Math.max(1, Math.ceil(stats.totalUsers / perPage));
+      const safePage = Math.min(page, totalPages - 1);
+
+      const uLines =
+        list.length > 0
+          ? list.map((u, idx) => {
+              const num = safePage * perPage + idx + 1;
+              const who = u.username ? `@${esc(u.username)}` : esc(u.first_name || "Без имени");
+              const date = u.created_at ? String(u.created_at).slice(0, 10) : "—";
+              const badge =
+                u.sub_status === "ACTIVE"
+                  ? "💎 PRO"
+                  : u.sub_status === "TRIAL"
+                    ? "🎁 Пилот"
+                    : u.sub_status === "EXPIRED"
+                      ? "⏸ Истекла"
+                      : "⚪ Без сабки";
+              return `<b>${num}.</b> ${who} (<code>${esc(u.telegram_id)}</code>) · ${badge} · <i>${esc(date)}</i>`;
+            })
+          : ["• Пользователей пока нет"];
+
+      const pagRow = [];
+      if (safePage > 0) pagRow.push(btn("⬅️ Пред.", `own:bot:users:${safePage - 1}`));
+      if (safePage + 1 < totalPages) pagRow.push(btn("След. ➡️", `own:bot:users:${safePage + 1}`));
+
+      await answerCallbackQuery(env, queryId);
+      await editMessageText(
+        env,
+        chatId,
+        messageId,
+        renderScreen({
+          title: "Все пользователи бота",
+          subtitle: `База NODERA D1 · Страница ${safePage + 1}/${totalPages}`,
+          sections: [
+            renderCard([
+              renderKeyValues([
+                ["Всего в боте", `<b>${stats.totalUsers}</b>`],
+                ["С активным PRO", String(stats.activeSubscriptions)],
+                ["На 3-дневном пилоте", String(stats.trialAccounts)],
+                ["Без подписки / истекла", String(stats.usersWithoutActiveSub)],
+                ["Новые за 24 ч / 7 дн.", `+${stats.newUsers24h} / +${stats.newUsers7d}`]
+              ])
+            ]),
+            `<b>Список пользователей (${list.length} из ${stats.totalUsers}):</b>`,
+            renderCard(uLines)
+          ]
+        }),
+        {
+          replyMarkup: inlineKeyboard([
+            ...(pagRow.length > 0 ? [pagRow] : []),
+            [btn("🔄 Обновить", `own:bot:users:${safePage}`, { style: "primary" }), btn("💎 Подписки", "own:nodera")],
+            navRow("own:home")
+          ])
+        }
+      );
+      return;
+    }
+
     const users = Array.from(getSystemState().users.values()).slice(0, 15);
     const uLines =
       users.length > 0
@@ -701,7 +778,7 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
         btn("❌ Отклонить", `own:nodera:rej:${p.id}`, { style: "danger" })
       ]);
     }
-    rows.push([btn("🔄 Обновить", "own:nodera", { style: "primary" })]);
+    rows.push([btn("👥 Все пользователи", "own:bot:users", { style: "primary" }), btn("🔄 Обновить", "own:nodera")]);
     rows.push(navRow("own:home"));
 
     const clientLines = clients.map((c) => {
@@ -729,10 +806,10 @@ export async function handleOwnerCallback({ queryId, userId, chatId, messageId, 
           ...(banner ? [`<b>${esc(banner)}</b>`] : []),
           renderCard([
             renderKeyValues([
-              ["Пользователи / Воркспейсы", `${stats.totalUsers} / ${stats.totalWorkspaces}`],
+              ["Всего пользователей в боте", `<b>${stats.totalUsers}</b> (воркспейсов: ${stats.totalWorkspaces})`],
               ["Активные PRO", String(stats.activeSubscriptions)],
               ["На 3-дневном пилоте", String(stats.trialAccounts)],
-              ["Истёкшие", String(stats.expiredSubscriptions)],
+              ["Без подписки / истекла", String(stats.usersWithoutActiveSub)],
               ["Ожидают подтверждения", String(stats.pendingPayments)],
               ["Выручка (подтверждённая)", `${stats.revenueRub} ₽`]
             ])

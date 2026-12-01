@@ -358,3 +358,56 @@ test("Durable drafts: survive Worker isolate restarts via D1 AND recover legacy 
     d1.close?.();
   }
 });
+
+test("Owner Panel: tracks every bot visitor (even without subscription/workspace) and displays total count in own:bot:users", async () => {
+  const { d1 } = createMigratedLocalD1("migrations_nodera");
+  try {
+    const tgCalls = [];
+    const env = {
+      NODERA_DB: d1,
+      NODERA_MULTI_TENANT_ENABLED: "true",
+      OWNER_TELEGRAM_ID: "881379104",
+      ADMIN_TELEGRAM_IDS: "881379104",
+      TELEGRAM_BOT_TOKEN: "123:TEST",
+      __fetch: async (url, opts) => {
+        tgCalls.push({ method: url.split("/").pop(), payload: opts?.body ? JSON.parse(opts.body) : {} });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 901 } }), { status: 200 });
+      }
+    };
+
+    // Visitor ONLY presses /start — no workspace, no trial, no PRO
+    await handleTelegramUpdate(
+      {
+        message: {
+          message_id: 1,
+          chat: { id: 9123456 },
+          from: { id: 9123456, username: "just_looking", first_name: "Igor" },
+          text: "/start"
+        }
+      },
+      env
+    );
+
+    // Owner opens "👥 Все пользователи" (own:bot:users)
+    await handleTelegramUpdate(
+      {
+        callback_query: {
+          id: "q_users",
+          from: { id: 881379104, username: "kazumaiq", first_name: "Kazuma" },
+          message: { message_id: 2, chat: { id: 881379104 } },
+          data: "own:bot:users"
+        }
+      },
+      env
+    );
+
+    const edit = tgCalls.filter((c) => c.method === "editMessageText").pop();
+    assert.ok(edit, "Expected editMessageText for own:bot:users");
+    assert.ok(edit.payload.text.includes("Все пользователи бота"));
+    assert.ok(edit.payload.text.includes("@just_looking"));
+    assert.ok(edit.payload.text.includes("⚪ Без сабки"));
+    assert.ok(edit.payload.text.includes("Без подписки / истекла"));
+  } finally {
+    d1.close?.();
+  }
+});
