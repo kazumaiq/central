@@ -984,11 +984,14 @@ export async function handleIncomingMusicLinks({
     ...(extraNotes ? [`Дополнительная информация от владельца: ${extraNotes}`] : [])
   ].join("\n");
 
+  const nodera = isNoderaCustomer(userId, env);
   await editMessageText(
     env,
     chatId,
     waitMsg?.result?.message_id,
-    `⚡ <b>Content Studio</b> · Формат: <b>${esc(POST_TEMPLATES[formatKey].title)}</b> · Пишу пост в стиле CXRNER MUSIC…`
+    nodera
+      ? `⚡ <b>NODERA · Контент</b> · Пишу пост под стиль вашего проекта…`
+      : `⚡ <b>Content Studio</b> · Формат: <b>${esc(POST_TEMPLATES[formatKey].title)}</b> · Пишу пост в стиле CXRNER MUSIC…`
   );
 
   const generated = await generateStructuredPost({
@@ -2363,14 +2366,17 @@ export async function handleContentBriefFlow({ userId, chatId, text, flow, env, 
   }
 
   clearActiveFlow(userId);
-  const templateKey = flow?.templateKey || "release";
-  const tpl = POST_TEMPLATES[templateKey] || CONTENT_FORMATS.release;
+  const nodera = isNoderaCustomer(userId, env);
+  const templateKey = flow?.templateKey || (nodera ? "news" : "release");
+  const tpl = POST_TEMPLATES[templateKey] || (nodera ? CONTENT_FORMATS.news : CONTENT_FORMATS.release);
   recordEvent("content_generate", tpl.title, userId);
 
   const waitMsg = await sendMessageFn(
     env,
     chatId,
-    `⚡ <b>Content Studio</b> · Создаю публикацию «${esc(tpl.title)}» в стиле CXRNER MUSIC…`
+    nodera
+      ? `⚡ <b>NODERA · Контент</b> · Создаю публикацию «${esc(tpl.title)}» под стиль вашего проекта…`
+      : `⚡ <b>Content Studio</b> · Создаю публикацию «${esc(tpl.title)}» в стиле CXRNER MUSIC…`
   );
   await sendChatAction(env, chatId, "typing");
 

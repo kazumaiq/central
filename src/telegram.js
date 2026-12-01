@@ -442,8 +442,9 @@ export async function handleTelegramUpdate(update, env, meta = {}) {
     return;
   }
 
-  // Direct music link drop: automatically analyze link(s) and build CXRNER post preview!
-  if (!cmd && (!activeFlow || activeFlow.type === "ai_chat")) {
+  // Direct music link drop: CXRNER MUSIC owner/legacy mode only (never hijack NODERA customer messages)
+  const isNoderaTenant = isMultiTenantActive(env) && !isOwner(userId, env);
+  if (!isNoderaTenant && !cmd && (!activeFlow || activeFlow.type === "ai_chat")) {
     const detectedUrls = extractUrls(text);
     if (detectedUrls.length > 0) {
       await handleIncomingMusicLinks({
