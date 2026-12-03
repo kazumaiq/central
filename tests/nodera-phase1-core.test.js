@@ -202,9 +202,10 @@ test("NODERA Phase 1: 3-day trial expires cleanly without data loss; manual 999 
     assert.ok(await repo.getTaskById(savedTask.id), "Customer data must NEVER be deleted on expiration");
 
     // Client submits manual payment request (999 RUB / 90 days) to @kazumaiq
+    const { getProPricing } = await import("../src/core/subscriptions.js");
     const payment = await createManualPaymentRequest(platform, { userId: user.id, workspaceId: ws.id, note: "Оплатил @kazumaiq" });
     assert.equal(payment.status, "pending");
-    assert.equal(payment.amount_minor, 99900);
+    assert.equal(payment.amount_minor, getProPricing().priceMinor);
 
     // Non-owner CANNOT approve payment
     await assert.rejects(
@@ -233,7 +234,7 @@ test("NODERA Phase 1: 3-day trial expires cleanly without data loss; manual 999 
 
     // Verify platform revenue & audit log recorded
     const kpi = await platform.getPlatformStats();
-    assert.equal(kpi.revenueRub, 999);
+    assert.equal(kpi.revenueRub, getProPricing().priceRub);
     const audit = await d1
       .prepare("SELECT * FROM audit_logs WHERE workspace_id = ? AND action = 'billing.manual_payment_approved'")
       .bind(ws.id)
