@@ -23,19 +23,19 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preload" as="image" href="./assets/nodera-liquid-chrome.jpg" />
 
-    <!-- Fonts: Manrope (Cyrillic editorial grotesque) + Space Grotesk (display accents) -->
+    <!-- Fonts: Manrope (UI) + Playfair Display (Editorial Display) + Geist Mono (Tech Meta) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap"
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="./styles/tokens.css?v=4" />
-    <link rel="stylesheet" href="./styles/base.css?v=4" />
-    <link rel="stylesheet" href="./styles/aurora.css?v=4" />
-    <link rel="stylesheet" href="./styles/ds.css?v=4" />
-    <link rel="stylesheet" href="./styles/sections.css?v=4" />
+    <link rel="stylesheet" href="./styles/tokens.css?v=6" />
+    <link rel="stylesheet" href="./styles/base.css?v=6" />
+    <link rel="stylesheet" href="./styles/aurora.css?v=6" />
+    <link rel="stylesheet" href="./styles/ds.css?v=6" />
+    <link rel="stylesheet" href="./styles/sections.css?v=6" />
   </head>
   <body>
     <div class="aurora-layer" aria-hidden="true">
@@ -145,7 +145,6 @@
     <main id="main">
       <!-- 2. Hero Section -->
       <section class="hero" id="top">
-        <div class="hero-backdrop-art" aria-hidden="true"></div>
         <div class="container hero-grid">
           <div class="hero-copy">
             <a class="ny-pill" href="#pricing" data-ny-only>
@@ -160,11 +159,6 @@
             <p class="lead">
               NODERA анализирует ваш канал за 15 секунд, пишет посты в вашем стиле и публикует их по расписанию — в одном тёмном пространстве.
             </p>
-            <div class="hero-steps" aria-label="Как это работает">
-              <div class="hero-step-pill"><span>01</span> Подключи канал</div>
-              <div class="hero-step-pill"><span>02</span> AI-аудит за 15с</div>
-              <div class="hero-step-pill"><span>03</span> Посты и рост</div>
-            </div>
             <div class="hero-actions">
               <a class="btn btn--primary" href="./app.html" data-magnetic>
                 Открыть NODERA OS →
@@ -176,53 +170,29 @@
                 data-cta-location="hero"
                 data-cta-label="Запустить в Telegram"
               >
-                Запустить в Telegram (3 дня бесплатно)
+                Запустить в Telegram
               </a>
             </div>
-            <p class="hero-micro">Без карты · Мгновенный аудит на старте · Изолированный воркспейс</p>
+            <p class="hero-micro">3 дня бесплатно · Без карты · Мгновенный AI-аудит канала</p>
           </div>
 
-          <div class="hero-glass-stage" aria-label="Живой интерфейс NODERA OS">
-            <div class="hero-glass-stage__head">
-              <span class="ds-badge ds-badge--accent">❄️ NODERA OS · LIVE</span>
-              <span style="font-size:12px;color:var(--text-secondary)">@n0d3ra · Production</span>
-            </div>
-            <div class="hero-glass-metrics">
-              <div class="hero-glass-stat">
-                <span>Подписчики</span>
-                <strong>142 830</strong>
-                <em>↑ +2,4% за 7 дн.</em>
+          <div class="hero-object" aria-label="Визуальный объект NODERA Winter Edition">
+            <img
+              class="hero-object__img"
+              src="./assets/nodera-winter-aurora.webp"
+              alt="NODERA Winter Edition — светящийся шар с эмблемой N на заснеженной хвойной ветви"
+              width="1440"
+              height="810"
+              decoding="async"
+              fetchpriority="high"
+            />
+            <div class="hero-object__bar">
+              <div class="hero-object__stats">
+                <span>Аудит: <strong>15 сек</strong></span>
+                <span>ER: <strong style="color:var(--aurora-green)">+34%</strong></span>
+                <span>Срывы: <strong>0</strong></span>
               </div>
-              <div class="hero-glass-stat">
-                <span>Просмотры</span>
-                <strong>1 982 441</strong>
-                <em>↑ +6,7% за 7 дн.</em>
-              </div>
-              <div class="hero-glass-stat">
-                <span>Публикации</span>
-                <strong>24</strong>
-                <em>↑ +20% регулярность</em>
-              </div>
-              <div class="hero-glass-stat">
-                <span>Автоматизации</span>
-                <strong>3 активны</strong>
-                <em>● 0 ошибок</em>
-              </div>
-            </div>
-            <svg viewBox="0 0 420 92" style="width:100%;height:auto;display:block" aria-hidden="true">
-              <defs>
-                <linearGradient id="heroChartGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.38" />
-                  <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0" />
-                </linearGradient>
-              </defs>
-              <path d="M 8 76 Q 75 68 128 56 T 248 44 T 355 24 L 412 12 L 412 88 L 8 88 Z" fill="url(#heroChartGrad)" />
-              <path d="M 8 76 Q 75 68 128 56 T 248 44 T 355 24 L 412 12" fill="none" stroke="#8B5CF6" stroke-width="2.6" stroke-linecap="round" />
-              <circle cx="412" cy="12" r="4.5" fill="#F5F5F0" stroke="#8B5CF6" stroke-width="2" />
-            </svg>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;color:var(--text-secondary)">
-              <span>AI-аудит + Inline Editor + Автопилот</span>
-              <a href="./app.html" style="color:#a78bfa;font-weight:700;text-decoration:none">Открыть панель →</a>
+              <a href="./app.html" style="font-size:12.5px;font-weight:700;color:#c4b5fd">NODERA OS →</a>
             </div>
           </div>
         </div>
@@ -587,6 +557,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./js/app.js?v=4"></script>
+    <script type="module" src="./js/app.js?v=6"></script>
   </body>
 </html>

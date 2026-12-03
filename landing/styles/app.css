@@ -308,7 +308,7 @@
 .overview-banner__art {
   position: absolute;
   inset: 0;
-  background-image: url("../assets/nodera-winter-aurora.jpg");
+  background-image: url("../assets/nodera-winter-aurora.webp");
   background-size: cover;
   background-position: right center;
   opacity: 0.78;

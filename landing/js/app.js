@@ -870,7 +870,15 @@ function initWrappedDeck() {
   restartTimer();
 }
 
+if (!window.location.hash && "scrollRestoration" in history) {
+  history.scrollRestoration = "manual";
+  window.scrollTo(0, 0);
+}
+
 function bootstrap() {
+  if (!window.location.hash) {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
   initAuroraEngine();
   initWrappedDeck();
   const winterBtn = document.getElementById("landing-winter-toggle");
