@@ -145,27 +145,28 @@
     <main id="main">
       <!-- 2. Hero Section -->
       <section class="hero" id="top">
+        <div class="hero-backdrop-art" aria-hidden="true"></div>
         <div class="container hero-grid">
           <div class="hero-copy">
             <a class="ny-pill" href="#pricing" data-ny-only>
-              <span>❄️ Новогодняя акция · 7 дней</span>
+              <span>❄️ New Year Edition · 7 дней</span>
               <strong>−20% → 799 ₽ / 90 дн.</strong>
             </a>
-            <p class="eyebrow">THE NEXT GENERATION OF COMMUNITY MANAGEMENT</p>
+            <p class="eyebrow">AI-СИСТЕМА ДЛЯ TELEGRAM-КАНАЛОВ</p>
             <h1>
-              Ваше сообщество.<br />
-              Новый уровень <span class="chrome-text">интеллекта.</span>
+              Ведите канал так,<br />
+              чтобы охваты <span class="hero-highlight">росли сами.</span>
             </h1>
             <p class="lead">
-              NODERA объединяет AI-ассистента с памятью, контент-студию, точечный редактор и аудит
-              Telegram-канала в одном интеллектуальном пространстве.
+              NODERA анализирует ваш канал за 15 секунд, пишет посты в вашем стиле и публикует их по расписанию — в одном тёмном пространстве.
             </p>
+            <div class="hero-steps" aria-label="Как это работает">
+              <div class="hero-step-pill"><span>01</span> Подключи канал</div>
+              <div class="hero-step-pill"><span>02</span> AI-аудит за 15с</div>
+              <div class="hero-step-pill"><span>03</span> Посты и рост</div>
+            </div>
             <div class="hero-actions">
-              <a
-                class="btn btn--primary"
-                href="./app.html"
-                data-magnetic
-              >
+              <a class="btn btn--primary" href="./app.html" data-magnetic>
                 Открыть NODERA OS →
               </a>
               <a
@@ -175,34 +176,53 @@
                 data-cta-location="hero"
                 data-cta-label="Запустить в Telegram"
               >
-                Запустить в Telegram
+                Запустить в Telegram (3 дня бесплатно)
               </a>
             </div>
-            <p class="hero-micro">3 дня бесплатно · Мгновенный AI-аудит канала на старте · Без карты</p>
+            <p class="hero-micro">Без карты · Мгновенный аудит на старте · Изолированный воркспейс</p>
           </div>
 
-          <div class="chrome-stage" id="hero-tilt" aria-label="Интерактивная 3D-композиция NODERA Liquid Chrome">
-            <div class="chrome-hud">
-              <div class="chrome-hud__modes" id="chrome-modes" role="group" aria-label="Режим 3D-материала">
-                <button type="button" class="chrome-mode-btn is-active" data-chrome-mode="flow">Flow</button>
-                <button type="button" class="chrome-mode-btn" data-chrome-mode="pulse">Pulse</button>
-                <button type="button" class="chrome-mode-btn" data-chrome-mode="chrome">Chrome</button>
-              </div>
-              <span class="chrome-hud__hint"><span class="live-dot"></span> Кликни по сфере</span>
+          <div class="hero-glass-stage" aria-label="Живой интерфейс NODERA OS">
+            <div class="hero-glass-stage__head">
+              <span class="ds-badge ds-badge--accent">❄️ NODERA OS · LIVE</span>
+              <span style="font-size:12px;color:var(--text-secondary)">@n0d3ra · Production</span>
             </div>
-            <canvas class="chrome-stage__canvas" id="hero-chrome-canvas" aria-hidden="true"></canvas>
-            <img
-              class="chrome-stage__fallback"
-              src="./assets/nodera-liquid-chrome.jpg"
-              alt="Абстрактная скульптура из жидкого изумрудного хрома NODERA"
-              width="1024"
-              height="1024"
-              decoding="async"
-              fetchpriority="high"
-            />
-            <div class="chrome-stage__caption">
-              <span>NODERA OS · LIQUID INTELLIGENCE</span>
-              <strong>INTERACTIVE 3D</strong>
+            <div class="hero-glass-metrics">
+              <div class="hero-glass-stat">
+                <span>Подписчики</span>
+                <strong>142 830</strong>
+                <em>↑ +2,4% за 7 дн.</em>
+              </div>
+              <div class="hero-glass-stat">
+                <span>Просмотры</span>
+                <strong>1 982 441</strong>
+                <em>↑ +6,7% за 7 дн.</em>
+              </div>
+              <div class="hero-glass-stat">
+                <span>Публикации</span>
+                <strong>24</strong>
+                <em>↑ +20% регулярность</em>
+              </div>
+              <div class="hero-glass-stat">
+                <span>Автоматизации</span>
+                <strong>3 активны</strong>
+                <em>● 0 ошибок</em>
+              </div>
+            </div>
+            <svg viewBox="0 0 420 92" style="width:100%;height:auto;display:block" aria-hidden="true">
+              <defs>
+                <linearGradient id="heroChartGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.38" />
+                  <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <path d="M 8 76 Q 75 68 128 56 T 248 44 T 355 24 L 412 12 L 412 88 L 8 88 Z" fill="url(#heroChartGrad)" />
+              <path d="M 8 76 Q 75 68 128 56 T 248 44 T 355 24 L 412 12" fill="none" stroke="#8B5CF6" stroke-width="2.6" stroke-linecap="round" />
+              <circle cx="412" cy="12" r="4.5" fill="#F5F5F0" stroke="#8B5CF6" stroke-width="2" />
+            </svg>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;color:var(--text-secondary)">
+              <span>AI-аудит + Inline Editor + Автопилот</span>
+              <a href="./app.html" style="color:#a78bfa;font-weight:700;text-decoration:none">Открыть панель →</a>
             </div>
           </div>
         </div>

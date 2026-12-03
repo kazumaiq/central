@@ -1,11 +1,11 @@
 /* NODERA Design System Tokens — Obsidian + Aurora + Winter Edition */
 :root {
   /* Obsidian Surfaces */
-  --bg: #08090b;
-  --bg-elevated: #0d0e12;
-  --bg-surface: #121319;
-  --bg-surface-hover: #171922;
-  --bg-glass: rgba(13, 14, 18, 0.72);
+  --bg: #050508;
+  --bg-elevated: #0b0c12;
+  --bg-surface: #11131c;
+  --bg-surface-hover: #171a26;
+  --bg-glass: rgba(11, 12, 18, 0.78);
 
   /* Text Hierarchy */
   --text-primary: #f5f5f0;
@@ -16,21 +16,22 @@
   --border-subtle: rgba(245, 245, 240, 0.08);
   --border-strong: rgba(245, 245, 240, 0.16);
 
-  /* Dynamic Aurora Palette */
+  /* Dynamic Aurora & Wrapped Palette */
   --aurora-green: #00e5a3;
   --electric-violet: #8b5cf6;
+  --hot-pink: #f70670;
   --neon-blue: #38bdf8;
   --soft-pink: #f472b6;
   --cyan: #22d3ee;
   --warm-white: #f5f5f0;
   --winter-gold: #facc15;
 
-  /* Active Section Accent (dynamically overridden per section) */
-  --accent: var(--aurora-green);
-  --accent-rgb: 0, 229, 163;
-  --accent-secondary: var(--cyan);
-  --accent-soft: rgba(var(--accent-rgb), 0.13);
-  --accent-glow: rgba(var(--accent-rgb), 0.28);
+  /* Active Section Accent (Signature Electric Violet) */
+  --accent: var(--electric-violet);
+  --accent-rgb: 139, 92, 246;
+  --accent-secondary: var(--aurora-green);
+  --accent-soft: rgba(var(--accent-rgb), 0.14);
+  --accent-glow: rgba(var(--accent-rgb), 0.32);
 
   /* Semantic */
   --danger: #f06565;

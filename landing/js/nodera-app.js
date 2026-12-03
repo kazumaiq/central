@@ -147,71 +147,59 @@ function renderOverview(main) {
 
   main.innerHTML = `
     <div class="app-view">
-      <div class="page-head">
-        <div>
-          <p class="page-eyebrow">NODERA OS · OVERVIEW</p>
-          <h1 class="page-title">Добро пожаловать, ${escapeHtml(state.user.name)}</h1>
-          <p class="page-sub">Пространство <strong>${escapeHtml(ws.name)}</strong> · ${state.channels.length} канала в контуре · все системы работают штатно.</p>
+      <section class="overview-banner">
+        <div class="overview-banner__art" aria-hidden="true"></div>
+        <div class="overview-banner__content">
+          <span class="ds-badge ds-badge--accent" style="margin-bottom:12px">
+            ${promo.active ? `❄️ New Year Edition · PRO −20% (${promo.priceRub} ₽)` : "❄️ New Year Edition"}
+          </span>
+          <h1 class="page-title">С возвращением, ${escapeHtml(state.user.name)}</h1>
+          <p class="page-sub" style="margin-bottom:20px">
+            Вот что происходит с твоими каналами в пространстве <strong>${escapeHtml(ws.name)}</strong> сегодня.
+          </p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button type="button" class="ds-btn ds-btn--primary" id="ov-new-post">+ Создать публикацию</button>
+            <button type="button" class="ds-btn" id="ov-add-ch">✈️ Подключить канал</button>
+          </div>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button type="button" class="ds-btn ds-btn--primary" id="ov-new-post">✍️ Создать пост</button>
-          <button type="button" class="ds-btn" id="ov-add-ch">📡 Подключить канал</button>
-        </div>
-      </div>
+      </section>
 
-      <div class="overview-hero">
-        <div class="ds-surface ds-surface--accent" style="display:flex;flex-direction:column;justify-content:space-between">
-          <div>
-            <span class="ds-badge ds-badge--accent">${promo.active ? `❄️ Winter Edition · PRO −20% (${promo.priceRub} ₽)` : "✦ Система активна"}</span>
-            <h2 style="font-family:var(--font-display);font-size:1.5rem;margin:14px 0 8px">Пульс вашей аудитории</h2>
-            <p style="margin:0;color:var(--text-secondary);font-size:14px">Суммарный охват подключённых каналов, регулярность выхода постов и статус автопилота в реальном времени.</p>
-          </div>
-          <div class="overview-metrics">
-            <div class="metric-chip"><span>Подписчики</span><strong id="ov-subs">0</strong></div>
-            <div class="metric-chip"><span>Публикации</span><strong id="ov-posts">0</strong></div>
-            <div class="metric-chip"><span>Автоматизации</span><strong id="ov-auto">0</strong></div>
-          </div>
+      <div class="overview-metrics">
+        <div class="metric-chip">
+          <span>Подписчики</span>
+          <strong id="ov-subs">0</strong>
+          <em>↑ +2,4% за 7 дней</em>
         </div>
-
-        <div class="aurora-orb-stage" id="ov-orb-stage" role="button" tabindex="0" aria-label="Интерактивное ядро Aurora">
-          <canvas class="aurora-orb-stage__canvas" id="ov-orb-canvas"></canvas>
-          <div class="aurora-orb-stage__hud">
-            <div class="aurora-orb-stage__metric">99.9%</div>
-            <div class="aurora-orb-stage__label">Aurora Energy Core · нажмите для импульса</div>
-          </div>
+        <div class="metric-chip">
+          <span>Просмотры</span>
+          <strong id="ov-views">0</strong>
+          <em>↑ +6,7% за 7 дней</em>
+        </div>
+        <div class="metric-chip">
+          <span>Публикации</span>
+          <strong id="ov-posts">0</strong>
+          <em>↑ +20% за 7 дней</em>
+        </div>
+        <div class="metric-chip">
+          <span>Автоматизации</span>
+          <strong id="ov-auto">0</strong>
+          <em>● Активны</em>
         </div>
       </div>
 
       <div class="split-grid">
         <section class="ds-surface">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-            <h3 style="margin:0;font-family:var(--font-display);font-size:16px">Подключённые каналы</h3>
-            <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-jump="channels">Все каналы →</button>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:10px;flex-wrap:wrap">
+            <h3 style="margin:0;font-family:var(--font-display);font-size:16px">Динамика подписчиков</h3>
+            <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-jump="analytics">7 дн. · Подробнее →</button>
           </div>
-          <div class="row-list">
-            ${state.channels
-              .slice(0, 4)
-              .map(
-                (c) => `
-              <div class="row-item">
-                <div class="row-item__main">
-                  <div class="ch-avatar">${escapeHtml(c.title.slice(0, 2).toUpperCase())}</div>
-                  <div style="min-width:0">
-                    <div class="row-item__title">${escapeHtml(c.title)}</div>
-                    <div class="row-item__meta">${escapeHtml(c.handle)} · ${c.subs.toLocaleString("ru-RU")} подп.</div>
-                  </div>
-                </div>
-                <span class="ds-badge ds-badge--accent">${c.type === "test" ? "Тест" : "Готов"}</span>
-              </div>`
-              )
-              .join("")}
-          </div>
+          ${renderAreaChart([136400, 138100, 137900, 139600, 140400, 141800, Math.max(142830, totalSubs)], ["26 ноя", "27 ноя", "28 ноя", "29 ноя", "30 ноя", "1 дек", "2 дек"], { stroke: "#8B5CF6", height: 185 })}
         </section>
 
         <section class="ds-surface ds-surface--subtle">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-            <h3 style="margin:0;font-family:var(--font-display);font-size:16px">Последние активности</h3>
-            <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-jump="automation">Процессы →</button>
+            <h3 style="margin:0;font-family:var(--font-display);font-size:16px">Последние действия</h3>
+            <button type="button" class="ds-btn ds-btn--sm ds-btn--ghost" data-jump="channels">Все →</button>
           </div>
           <div class="row-list">
             ${state.posts
@@ -219,11 +207,14 @@ function renderOverview(main) {
               .map(
                 (p) => `
               <div class="row-item">
-                <div style="min-width:0">
-                  <div class="row-item__title">${escapeHtml(p.title)}</div>
-                  <div class="row-item__meta">${escapeHtml(p.channel)} · ${escapeHtml(p.when)}</div>
+                <div class="row-item__main">
+                  <div class="ch-avatar">${escapeHtml(p.channel.replace("@", "").slice(0, 2).toUpperCase())}</div>
+                  <div style="min-width:0">
+                    <div class="row-item__title">${escapeHtml(p.title)}</div>
+                    <div class="row-item__meta">${escapeHtml(p.channel)} · ${escapeHtml(p.when)}</div>
+                  </div>
                 </div>
-                <span class="ds-badge">${p.status === "published" ? "Опубликован" : "Запланирован"}</span>
+                <span class="ds-badge">${p.status === "published" ? "Опубликовано" : "В очереди"}</span>
               </div>`
               )
               .join("")}
@@ -234,9 +225,9 @@ function renderOverview(main) {
   `;
 
   animateNumber(main.querySelector("#ov-subs"), totalSubs);
+  animateNumber(main.querySelector("#ov-views"), 1982441);
   animateNumber(main.querySelector("#ov-posts"), state.posts.length);
   animateNumber(main.querySelector("#ov-auto"), activeAutos);
-  mountAuroraOrb(main.querySelector("#ov-orb-canvas"), main.querySelector("#ov-orb-stage"));
 
   main.querySelector("#ov-new-post")?.addEventListener("click", () => setRoute("studio"));
   main.querySelector("#ov-add-ch")?.addEventListener("click", openAddChannelModal);
