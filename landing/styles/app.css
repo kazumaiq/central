@@ -80,6 +80,28 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .app-topbar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .app-brand span {
+    display: none;
+  }
+
+  .ws-pill {
+    max-width: 138px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .app-topbar__right {
+    gap: 6px;
+  }
 }
 
 .app-avatar {
@@ -395,6 +417,11 @@
   gap: 14px;
   padding: 14px 4px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.row-item > *:first-child {
+  min-width: 0;
+  flex: 1;
 }
 
 .row-item:last-child {

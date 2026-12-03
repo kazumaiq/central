@@ -253,6 +253,11 @@
   animation: dsFadeSlide 180ms var(--ease-out);
 }
 
+.app-topbar__left .ds-popover {
+  left: 0;
+  right: auto;
+}
+
 /* Modal */
 .ds-modal-backdrop {
   position: fixed;
