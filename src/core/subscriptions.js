@@ -14,6 +14,37 @@ export const PRO_DURATION_DAYS = 90;
 export const PRO_PRICE_RUB = 999;
 export const PRO_PRICE_MINOR = PRO_PRICE_RUB * 100;
 
+export const NEW_YEAR_PROMO = {
+  code: "NY2027",
+  title: "Новогодняя скидка −20%",
+  discountPercent: 20,
+  discountedPriceRub: 799,
+  startsAt: "2026-12-03T00:00:00+03:00",
+  endsAt: "2026-12-10T23:59:59+03:00",
+  endsLabel: "до 10 декабря"
+};
+
+export function getProPricing(now = new Date()) {
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const startMs = new Date(NEW_YEAR_PROMO.startsAt).getTime();
+  const endMs = new Date(NEW_YEAR_PROMO.endsAt).getTime();
+  const promoActive = !Number.isNaN(nowMs) && nowMs >= startMs && nowMs <= endMs;
+  const priceRub = promoActive ? NEW_YEAR_PROMO.discountedPriceRub : PRO_PRICE_RUB;
+  const daysLeft = promoActive ? Math.max(1, Math.ceil((endMs - nowMs) / (24 * 60 * 60 * 1000))) : 0;
+
+  return {
+    basePriceRub: PRO_PRICE_RUB,
+    priceRub,
+    priceMinor: priceRub * 100,
+    durationDays: PRO_DURATION_DAYS,
+    promoActive,
+    discountPercent: promoActive ? NEW_YEAR_PROMO.discountPercent : 0,
+    savingsRub: promoActive ? PRO_PRICE_RUB - priceRub : 0,
+    daysLeft,
+    promo: promoActive ? NEW_YEAR_PROMO : null
+  };
+}
+
 function addDaysIso(baseDate, days) {
   return new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000).toISOString();
 }
@@ -95,15 +126,16 @@ export async function startFreeTrial(platformRepo, { userId, workspaceId, now = 
 /**
  * Creates a pending manual payment request (999 RUB / 90 days) for @kazumaiq review.
  */
-export async function createManualPaymentRequest(platformRepo, { userId, workspaceId, note = "" }) {
+export async function createManualPaymentRequest(platformRepo, { userId, workspaceId, note = "", now = new Date() }) {
   const payId = generateShortId("pay");
-  const ts = new Date().toISOString();
+  const ts = now.toISOString();
+  const pricing = getProPricing(now);
   await platformRepo.db
     .prepare(
       `INSERT INTO payments (id, workspace_id, user_id, provider, provider_payment_id, amount_minor, currency, status, note, created_at)
        VALUES (?, ?, ?, 'manual_owner', ?, ?, 'RUB', 'pending', ?, ?)`
     )
-    .bind(payId, workspaceId, userId, `manual_${payId}`, PRO_PRICE_MINOR, note, ts)
+    .bind(payId, workspaceId, userId, `manual_${payId}`, pricing.priceMinor, note, ts)
     .run();
 
   await platformRepo.writeAuditLog({
@@ -113,7 +145,11 @@ export async function createManualPaymentRequest(platformRepo, { userId, workspa
     action: "billing.manual_request_created",
     targetType: "payment",
     targetId: payId,
-    metadata: { amountRub: PRO_PRICE_RUB, durationDays: PRO_DURATION_DAYS }
+    metadata: {
+      amountRub: pricing.priceRub,
+      durationDays: PRO_DURATION_DAYS,
+      ...(pricing.promoActive ? { promoCode: pricing.promo.code, discountPercent: pricing.discountPercent } : {})
+    }
   });
 
   return platformRepo.db.prepare("SELECT * FROM payments WHERE id = ?").bind(payId).first();

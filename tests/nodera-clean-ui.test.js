@@ -411,3 +411,38 @@ test("Owner Panel: tracks every bot visitor (even without subscription/workspace
     d1.close?.();
   }
 });
+
+test("New Year 7-day 20% promo: 799 RUB during Dec 3-10, 999 RUB afterwards, advertised on welcome screen", async () => {
+  const { getProPricing, createManualPaymentRequest } = await import("../src/core/subscriptions.js");
+  const { buildNoderaWelcomeView } = await import("../src/services/onboarding.js");
+
+  const during = getProPricing(new Date("2026-12-05T12:00:00+03:00"));
+  assert.equal(during.promoActive, true);
+  assert.equal(during.discountPercent, 20);
+  assert.equal(during.priceRub, 799);
+  assert.equal(during.priceMinor, 79900);
+
+  const after = getProPricing(new Date("2026-12-11T00:01:00+03:00"));
+  assert.equal(after.promoActive, false);
+  assert.equal(after.priceRub, 999);
+
+  const welcome = buildNoderaWelcomeView();
+  const serialized = `${welcome.text}\n${(welcome.replyMarkup?.inline_keyboard || []).flat().map((b) => b.text).join(" ")}`;
+  assert.ok(serialized.includes("799 ₽"));
+  assert.ok(serialized.includes("−20%"));
+
+  const { d1 } = createMigratedLocalD1("migrations_nodera");
+  try {
+    const platform = new NoderaPlatformRepository(d1, {});
+    const u = await platform.upsertUser({ telegramId: "888001", username: "ny_buyer" });
+    const ws = await platform.createWorkspace({ ownerUserId: u.id, name: "NY Project" });
+    const pay = await createManualPaymentRequest(platform, {
+      userId: u.id,
+      workspaceId: ws.id,
+      now: new Date("2026-12-05T12:00:00+03:00")
+    });
+    assert.equal(pay.amount_minor, 79900);
+  } finally {
+    d1.close?.();
+  }
+});

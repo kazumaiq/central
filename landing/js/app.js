@@ -740,7 +740,58 @@ function initChromeStages() {
   }
 }
 
+function initNewYearPromo() {
+  const promo = NODERA_CONFIG.pricing?.promo;
+  const onlyEls = document.querySelectorAll("[data-ny-only]");
+  const currentPriceEl = document.getElementById("pricing-current-price");
+  const dailyPriceEl = document.getElementById("roi-daily-price");
+  const topCountdownEl = document.getElementById("ny-countdown");
+  const cardCountdownEl = document.getElementById("pricing-countdown");
+
+  if (!promo) {
+    onlyEls.forEach((el) => {
+      el.hidden = true;
+    });
+    return;
+  }
+
+  const startMs = new Date(promo.startsAt).getTime();
+  const endMs = new Date(promo.endsAt).getTime();
+
+  const update = () => {
+    const nowMs = Date.now();
+    const active = nowMs >= startMs && nowMs <= endMs;
+
+    onlyEls.forEach((el) => {
+      el.hidden = !active;
+    });
+
+    if (currentPriceEl) {
+      currentPriceEl.textContent = `${active ? promo.promoPriceRub : NODERA_CONFIG.pricing.priceRub} ₽`;
+    }
+    if (dailyPriceEl) {
+      const daily = Math.round((active ? promo.promoPriceRub : NODERA_CONFIG.pricing.priceRub) / 90);
+      dailyPriceEl.textContent = `${daily} ₽`;
+    }
+
+    if (!active) return;
+
+    const diff = Math.max(0, endMs - nowMs);
+    const days = Math.floor(diff / (24 * 60 * 60 * 1000));
+    const hours = Math.floor((diff % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+    const mins = Math.floor((diff % (60 * 60 * 1000)) / (60 * 1000));
+    const label = `${days} дн. ${String(hours).padStart(2, "0")} ч. ${String(mins).padStart(2, "0")} мин. (${promo.endsLabel})`;
+
+    if (topCountdownEl) topCountdownEl.textContent = `Осталось ${label}`;
+    if (cardCountdownEl) cardCountdownEl.textContent = label;
+  };
+
+  update();
+  window.setInterval(update, 30000);
+}
+
 function bootstrap() {
+  initNewYearPromo();
   hydrateLinks();
   initScrollProgress();
   initMobileMenu();

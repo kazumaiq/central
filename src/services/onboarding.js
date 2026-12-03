@@ -14,6 +14,7 @@ import { isNoderaDbBound, NoderaPlatformRepository } from "../core/nodera-db.js"
 import { connectWorkspaceChannel } from "../core/publishing.js";
 import {
   createManualPaymentRequest,
+  getProPricing,
   PRO_DURATION_DAYS,
   PRO_PRICE_RUB,
   startFreeTrial
@@ -57,16 +58,28 @@ export function buildNoderaWelcomeView() {
   const brandIcon = tgEmoji("brand", "⚡");
   const fireIcon = tgEmoji("fire", "🔥");
   const sparkIcon = tgEmoji("like", "✨");
+  const pricing = getProPricing();
+
+  const proLine = pricing.promoActive
+    ? `❄️ <b>Новогодняя скидка −${pricing.discountPercent}% (${pricing.promo.endsLabel}):</b> PRO за <s>${pricing.basePriceRub} ₽</s> → <b>${pricing.priceRub} ₽ / ${pricing.durationDays} дн.</b>`
+    : `💎 <b>PRO · ${pricing.priceRub} ₽ / ${pricing.durationDays} дней</b> — всё в одном пространстве`;
+
+  const proBtnLabel = pricing.promoActive
+    ? `❄️ PRO −${pricing.discountPercent}% · ${pricing.priceRub} ₽ (вместо ${pricing.basePriceRub} ₽)`
+    : `💎 Активировать PRO · ${pricing.priceRub} ₽ / ${pricing.durationDays} дн.`;
 
   return {
     text: [
       `${brandIcon} <b>NODERA</b> — AI-система, которая реально ведёт ваш Telegram-канал.`,
+      ...(pricing.promoActive
+        ? ["", `🎄 <b>Новогодняя акция 7 дней: −${pricing.discountPercent}% на доступ PRO (${pricing.promo.endsLabel})!</b>`]
+        : []),
       "",
       renderCard([
         `${fireIcon} <b>AI-аудит канала за 15 сек</b> — посты, охваты, стиль и точки роста`,
         `${sparkIcon} <b>Контент и редактор</b> — готовые посты и точечные правки без воды`,
         `🎁 <b>3 дня бесплатно</b> — полный пилот без карты и автосписаний`,
-        `💎 <b>PRO · ${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней</b> — всё в одном пространстве`
+        proLine
       ]),
       "",
       `📢 Апдейты, кейсы и разборы: <a href="${NODERA_CHANNEL_URL}"><b>@n0d3ra</b></a>`
@@ -76,7 +89,7 @@ export function buildNoderaWelcomeView() {
         btn("🔍 Аудит канала", "onb:audit", { style: "success", icon: PREMIUM_EMOJI.fire.id }),
         btn("🚀 3 дня бесплатно", "onb:trial", { style: "primary", icon: PREMIUM_EMOJI.brand.id })
       ],
-      [btn(`💎 Активировать PRO · ${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.`, "onb:pro")],
+      [btn(proBtnLabel, "onb:pro", pricing.promoActive ? { style: "success" } : {})],
       [
         { text: "📢 Канал @n0d3ra", url: NODERA_CHANNEL_URL },
         { text: "🌐 Сайт NODERA", url: "https://central-sage-xi.vercel.app" }
@@ -239,7 +252,7 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
       {
         replyMarkup: inlineKeyboard([
           [btn("🏠 Открыть NODERA", "nav:home", { style: "success" })],
-          [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro", { style: "primary" })]
+          [btn(getProPricing().promoActive ? `❄️ PRO −20% (${getProPricing().priceRub} ₽)` : `💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro", { style: "primary" })]
         ])
       }
     );
@@ -300,7 +313,7 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
         parseMode: "HTML",
         replyMarkup: inlineKeyboard([
           [btn("🚀 Запустить 3-дневный пилот", "onb:fromaudit", { style: "success" })],
-          [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.)`, "onb:pro", { style: "primary" })]
+          [btn(getProPricing().promoActive ? `❄️ PRO −20% (${getProPricing().priceRub} ₽ / ${PRO_DURATION_DAYS} дн.)` : `💎 Активировать PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.)`, "onb:pro", { style: "primary" })]
         ])
       }
     );
@@ -348,7 +361,7 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
           renderCard([
             "🔒 Данные, память AI, каналы и черновики каждого пользователя полностью изолированы.",
             "✍️ Подходит для медиа, блогов, магазинов, онлайн-школ, агентств, брендов и лейблов.",
-            `💎 Тариф PRO: <b>${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней</b> · активация через @kazumaiq.`
+            getProPricing().promoActive ? `❄️ Новогодняя скидка −20%: PRO за <b>${getProPricing().priceRub} ₽</b> вместо <s>${PRO_PRICE_RUB} ₽</s> / ${PRO_DURATION_DAYS} дн.` : `💎 Тариф PRO: <b>${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней</b> · активация через @kazumaiq.`
           ])
         ]
       }),
@@ -396,16 +409,24 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
   }
 
   if (data === "onb:pro") {
+    const pricing = getProPricing();
     await answerCallbackQuery(env, queryId);
     await editMessageText(
       env,
       chatId,
       messageId,
       renderScreen({
-        title: "Тариф NODERA PRO",
-        subtitle: `${PRO_PRICE_RUB} ₽ за ${PRO_DURATION_DAYS} дней`,
+        title: pricing.promoActive ? "❄️ Тариф NODERA PRO · Новогодняя скидка −20%" : "Тариф NODERA PRO",
+        subtitle: pricing.promoActive
+          ? `${pricing.priceRub} ₽ (вместо ${pricing.basePriceRub} ₽) за ${pricing.durationDays} дней · ${pricing.promo.endsLabel}`
+          : `${pricing.priceRub} ₽ за ${pricing.durationDays} дней`,
         sections: [
           renderCard([
+            ...(pricing.promoActive
+              ? [
+                  `🎄 <b>Новогоднее предложение (7 дней, ${pricing.promo.endsLabel}):</b> <s>${pricing.basePriceRub} ₽</s> → <b>${pricing.priceRub} ₽</b> (экономия ${pricing.savingsRub} ₽).`
+                ]
+              : []),
             "• Полный доступ ко всем модулям: AI Assistant, Content Studio, Inline Editor, Дизайн, Аналитика и Автоматизация.",
             "• Оплата и выдача доступа проходят напрямую через владельца платформы <b>@kazumaiq</b>.",
             "• Нажмите кнопку ниже, чтобы создать заявку — @kazumaiq сразу получит её и активирует доступ в вашем воркспейсе."
@@ -414,7 +435,15 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
       }),
       {
         replyMarkup: inlineKeyboard([
-          [btn("💎 Отправить заявку на PRO", "onb:pro:req", { style: "success" })],
+          [
+            btn(
+              pricing.promoActive
+                ? `❄️ Оформить PRO за ${pricing.priceRub} ₽ (−20%)`
+                : "💎 Отправить заявку на PRO",
+              "onb:pro:req",
+              { style: "success" }
+            )
+          ],
           [btn("⬅️ Назад", "onb:welcome")]
         ])
       }
@@ -427,6 +456,7 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
       await answerCallbackQuery(env, queryId, "Напишите @kazumaiq для активации PRO", true);
       return;
     }
+    const pricing = getProPricing();
     let ctx = await resolveWorkspaceContext(env, from);
     if (!ctx.workspace) {
       await ctx.platform.createWorkspace({
@@ -440,7 +470,9 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
     const payment = await createManualPaymentRequest(ctx.platform, {
       userId: ctx.user.id,
       workspaceId: ctx.workspace.id,
-      note: "Запрос PRO из Telegram-бота NODERA"
+      note: pricing.promoActive
+        ? `Запрос PRO из Telegram-бота NODERA (${pricing.promo.code} −${pricing.discountPercent}%)`
+        : "Запрос PRO из Telegram-бота NODERA"
     });
 
     const ownerId = String(env.OWNER_TELEGRAM_ID || DEFAULT_OWNER_ID);
@@ -448,20 +480,21 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
       env,
       ownerId,
       renderScreen({
-        title: "Новая заявка на NODERA PRO",
-        subtitle: `${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней`,
+        title: pricing.promoActive ? "❄️ Новая заявка на PRO (Новогодняя −20%)" : "Новая заявка на NODERA PRO",
+        subtitle: `${pricing.priceRub} ₽ / ${pricing.durationDays} дней`,
         sections: [
           renderCard([
             `👤 <b>Пользователь:</b> ${from.username ? "@" + esc(from.username) : esc(from.first_name || "Клиент")} (<code>${esc(userId)}</code>)`,
             `🗂 <b>Воркспейс:</b> ${esc(ctx.workspace.name)} (<code>${esc(ctx.workspace.id)}</code>)`,
-            `🧾 <b>Заявка:</b> <code>${esc(payment.id)}</code>`
+            `🧾 <b>Заявка:</b> <code>${esc(payment.id)}</code>`,
+            ...(pricing.promoActive ? [`🎄 <b>Акция:</b> −${pricing.discountPercent}% (${pricing.priceRub} ₽ вместо ${pricing.basePriceRub} ₽)`] : [])
           ])
         ],
         action: "После получения оплаты нажмите кнопку ниже:"
       }),
       {
         replyMarkup: inlineKeyboard([
-          [btn(`✅ Выдать PRO (${PRO_DURATION_DAYS} дн.)`, `own:nodera:ok:${payment.id}`, { style: "success" })],
+          [btn(`✅ Выдать PRO (${pricing.durationDays} дн.)`, `own:nodera:ok:${payment.id}`, { style: "success" })],
           [btn("❌ Отклонить", `own:nodera:rej:${payment.id}`, { style: "danger" })]
         ])
       }
@@ -478,7 +511,9 @@ export async function handleOnboardingCallback({ callbackQuery, queryId, userId,
         sections: [
           renderCard([
             `✅ Заявка <code>${esc(payment.id)}</code> отправлена владельцу <b>@kazumaiq</b>.`,
-            `Напишите <b>@kazumaiq</b> для оплаты ${PRO_PRICE_RUB} ₽ — сразу после подтверждения доступ PRO откроется на ${PRO_DURATION_DAYS} дней.`
+            pricing.promoActive
+              ? `🎄 Ваша цена по новогодней акции (−${pricing.discountPercent}%): <b>${pricing.priceRub} ₽</b> вместо <s>${pricing.basePriceRub} ₽</s>. Напишите <b>@kazumaiq</b> для оплаты — сразу после подтверждения доступ PRO откроется на ${pricing.durationDays} дней.`
+              : `Напишите <b>@kazumaiq</b> для оплаты ${pricing.priceRub} ₽ — сразу после подтверждения доступ PRO откроется на ${pricing.durationDays} дней.`
           ])
         ]
       }),
@@ -648,7 +683,7 @@ export async function handleOnboardingAuditFlow({
     replyMarkup: inlineKeyboard([
       [btn("🚀 Запустить 3-дневный пилот для канала", "onb:fromaudit", { style: "success", icon: PREMIUM_EMOJI.brand.id })],
       [btn("✍️ Написать первый пост для канала", "onb:auditpost", { style: "primary", icon: PREMIUM_EMOJI.fire.id })],
-      [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro"), btn("🔍 Другой канал", "onb:audit")],
+      [btn(getProPricing().promoActive ? `❄️ PRO −20% (${getProPricing().priceRub} ₽)` : `💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro"), btn("🔍 Другой канал", "onb:audit")],
       [{ text: "📢 Канал NODERA (@n0d3ra)", url: NODERA_CHANNEL_URL }]
     ])
   });
@@ -716,7 +751,7 @@ export async function handleOnboardingSetupFlow({ userId, chatId, text, flow, en
     {
       replyMarkup: inlineKeyboard([
         [btn("🏠 Открыть NODERA", "nav:home", { style: "success" })],
-        [btn(`💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro", { style: "primary" })]
+        [btn(getProPricing().promoActive ? `❄️ PRO −20% (${getProPricing().priceRub} ₽)` : `💎 Активировать PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro", { style: "primary" })]
       ])
     }
   );

@@ -8,7 +8,7 @@
 import { resolveWorkspaceContext } from "../core/context.js";
 import { isNoderaDbBound } from "../core/nodera-db.js";
 import { connectWorkspaceChannel } from "../core/publishing.js";
-import { PRO_DURATION_DAYS, PRO_PRICE_RUB } from "../core/subscriptions.js";
+import { getProPricing, PRO_DURATION_DAYS, PRO_PRICE_RUB } from "../core/subscriptions.js";
 import { clearActiveFlow, setActiveFlow } from "../state/store.js";
 import { answerCallbackQuery, editMessageText } from "../telegram/api.js";
 import { btn, inlineKeyboard, navRow } from "../ui/keyboards.js";
@@ -62,6 +62,8 @@ export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
     return buildNoderaWelcomeView();
   }
 
+  const pricing = getProPricing();
+
   // Expired subscription: preserve data, show renewal screen via @kazumaiq
   if (!ctx.subscription.active && !ctx.isSuperAdmin) {
     return {
@@ -72,13 +74,23 @@ export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
           renderCard([
             "⏸ <b>Доступ к AI-функциям временно приостановлен.</b>",
             "🔒 Все ваши черновики, каналы, задачи и память AI полностью сохранены.",
-            `💎 Продлите тариф <b>PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней)</b> через <b>@kazumaiq</b> — доступ восстановится сразу после подтверждения.`
+            pricing.promoActive
+              ? `❄️ <b>Новогодняя скидка −${pricing.discountPercent}% (${pricing.promo.endsLabel}):</b> продлите <b>PRO за <s>${pricing.basePriceRub} ₽</s> → ${pricing.priceRub} ₽ / ${pricing.durationDays} дн.</b> через <b>@kazumaiq</b>.`
+              : `💎 Продлите тариф <b>PRO (${pricing.priceRub} ₽ / ${pricing.durationDays} дней)</b> через <b>@kazumaiq</b> — доступ восстановится сразу после подтверждения.`
           ])
         ],
         action: "Нажмите кнопку ниже для продления:"
       }),
       replyMarkup: inlineKeyboard([
-        [btn(`💎 Продлить PRO (${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дн.)`, "onb:pro:req", { style: "success" })],
+        [
+          btn(
+            pricing.promoActive
+              ? `❄️ Продлить PRO −${pricing.discountPercent}% (${pricing.priceRub} ₽)`
+              : `💎 Продлить PRO (${pricing.priceRub} ₽ / ${pricing.durationDays} дн.)`,
+            "onb:pro:req",
+            { style: "success" }
+          )
+        ],
         [btn("💎 Статус подписки", "ws:billing"), btn("❓ Помощь", "nav:help")]
       ])
     };
@@ -112,6 +124,9 @@ export async function buildNoderaHomeScreen(userId, env = {}, from = {}) {
             ["Записей в памяти AI", String(memories.length)]
           ])
         ]),
+        ...(pricing.promoActive && ctx.subscription.status === "TRIAL"
+          ? [`❄️ <b>Новогодняя скидка −${pricing.discountPercent}% (${pricing.promo.endsLabel}):</b> PRO за <b>${pricing.priceRub} ₽</b> вместо <s>${pricing.basePriceRub} ₽</s>`]
+          : []),
         '📢 Новости и обновления NODERA: <a href="https://t.me/n0d3ra"><b>@n0d3ra</b></a>'
       ],
       action: "Выберите раздел или напишите задачу прямо в чат:"
@@ -132,6 +147,7 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
 
   if (data === "ws:billing") {
     await answerCallbackQuery(env, queryId);
+    const pricing = getProPricing();
     const sub = ctx.subscription.subscription;
     const exp = sub?.expires_at ? String(sub.expires_at).slice(0, 10) : "—";
     const statusText = SUB_STATUS_LABELS[ctx.subscription.status] || ctx.subscription.status;
@@ -148,14 +164,27 @@ export async function handleWorkspaceCallback({ callbackQuery, queryId, userId, 
               ["Статус", esc(statusText)],
               ["Тариф", esc(sub?.plan_code || "нет")],
               ["Действует до", esc(exp)],
-              ["Продление PRO", `${PRO_PRICE_RUB} ₽ / ${PRO_DURATION_DAYS} дней (через @kazumaiq)`]
+              [
+                "Продление PRO",
+                pricing.promoActive
+                  ? `❄️ <s>${pricing.basePriceRub} ₽</s> → <b>${pricing.priceRub} ₽</b> / ${pricing.durationDays} дн. (−${pricing.discountPercent}% ${pricing.promo.endsLabel})`
+                  : `${pricing.priceRub} ₽ / ${pricing.durationDays} дней (через @kazumaiq)`
+              ]
             ])
           ])
         ]
       }),
       {
         replyMarkup: inlineKeyboard([
-          [btn(`💎 Оформить / продлить PRO (${PRO_PRICE_RUB} ₽)`, "onb:pro:req", { style: "success" })],
+          [
+            btn(
+              pricing.promoActive
+                ? `❄️ Оформить PRO −${pricing.discountPercent}% (${pricing.priceRub} ₽)`
+                : `💎 Оформить / продлить PRO (${pricing.priceRub} ₽)`,
+              "onb:pro:req",
+              { style: "success" }
+            )
+          ],
           navRow("nav:home", false)
         ])
       }

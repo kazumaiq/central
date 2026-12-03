@@ -10,7 +10,15 @@ export const NODERA_CONFIG = {
     planName: "NODERA ACCESS",
     priceRub: 999,
     durationDays: 90,
-    trialDays: 3
+    trialDays: 3,
+    promo: {
+      code: "NY2027",
+      discountPercent: 20,
+      promoPriceRub: 799,
+      startsAt: "2026-12-03T00:00:00+03:00",
+      endsAt: "2026-12-10T23:59:59+03:00",
+      endsLabel: "до 10 декабря"
+    }
   },
   trackCta(label, location) {
     // Ready for Plausible / Yandex Metrika / PostHog integration
