@@ -31,11 +31,11 @@
       rel="stylesheet"
     />
 
-    <link rel="stylesheet" href="./styles/tokens.css?v=3" />
-    <link rel="stylesheet" href="./styles/base.css?v=3" />
-    <link rel="stylesheet" href="./styles/aurora.css?v=3" />
-    <link rel="stylesheet" href="./styles/ds.css?v=3" />
-    <link rel="stylesheet" href="./styles/sections.css?v=3" />
+    <link rel="stylesheet" href="./styles/tokens.css?v=4" />
+    <link rel="stylesheet" href="./styles/base.css?v=4" />
+    <link rel="stylesheet" href="./styles/aurora.css?v=4" />
+    <link rel="stylesheet" href="./styles/ds.css?v=4" />
+    <link rel="stylesheet" href="./styles/sections.css?v=4" />
   </head>
   <body>
     <div class="aurora-layer" aria-hidden="true">
@@ -50,7 +50,18 @@
 
     <a class="sr-only" href="#main">Перейти к содержимому</a>
 
-    <!-- 1. Fixed Minimalist Header -->
+    <!-- New Year 20% Promo Strip -->
+    <div class="ny-bar" id="ny-promo-bar" data-ny-only>
+      <div class="container ny-bar__inner">
+        <span class="ny-bar__badge">❄️ −20% · 7 ДНЕЙ</span>
+        <span class="ny-bar__text">
+          Новогодняя скидка на NODERA PRO: <strong>799 ₽</strong> <s>999 ₽</s> за 90 дней · <span id="ny-countdown">до 10 декабря</span>
+        </span>
+        <a class="ny-bar__cta" href="#pricing">Забрать скидку →</a>
+      </div>
+    </div>
+
+    <!-- 1. Sticky Minimalist Header -->
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand" href="#top" aria-label="NODERA — на главную">
@@ -132,17 +143,6 @@
     </div>
 
     <main id="main">
-      <!-- New Year 20% Promo Strip -->
-      <div class="ny-bar" id="ny-promo-bar" data-ny-only>
-        <div class="container ny-bar__inner">
-          <span class="ny-bar__badge">❄️ −20% · 7 ДНЕЙ</span>
-          <span class="ny-bar__text">
-            Новогодняя скидка на NODERA PRO: <strong>799 ₽</strong> <s>999 ₽</s> за 90 дней · <span id="ny-countdown">до 10 декабря</span>
-          </span>
-          <a class="ny-bar__cta" href="#pricing">Забрать скидку →</a>
-        </div>
-      </div>
-
       <!-- 2. Hero Section -->
       <section class="hero" id="top">
         <div class="container hero-grid">
@@ -203,6 +203,30 @@
             <div class="chrome-stage__caption">
               <span>NODERA OS · LIQUID INTELLIGENCE</span>
               <strong>INTERACTIVE 3D</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Spotify / Yandex Music Wrapped 2026 Interactive Story Deck -->
+      <section class="wrapped-section" aria-label="NODERA 2026 Wrapped">
+        <div class="container">
+          <div class="wrapped-deck" id="wrapped-deck" data-slide="0">
+            <div class="wrapped-progress" role="tablist" aria-label="Слайды NODERA Wrapped">
+              <button type="button" class="wrapped-progress__bar is-active" data-wslide="0" aria-label="Слайд 1"><span class="wrapped-progress__fill"></span></button>
+              <button type="button" class="wrapped-progress__bar" data-wslide="1" aria-label="Слайд 2"><span class="wrapped-progress__fill"></span></button>
+              <button type="button" class="wrapped-progress__bar" data-wslide="2" aria-label="Слайд 3"><span class="wrapped-progress__fill"></span></button>
+              <button type="button" class="wrapped-progress__bar" data-wslide="3" aria-label="Слайд 4"><span class="wrapped-progress__fill"></span></button>
+            </div>
+            <div class="wrapped-body" id="wrapped-body"></div>
+            <div class="wrapped-nav">
+              <div class="wrapped-pills">
+                <button type="button" class="wrapped-pill is-active" data-wslide="0">01 · Аудит 15с</button>
+                <button type="button" class="wrapped-pill" data-wslide="1">02 · Inline Patch</button>
+                <button type="button" class="wrapped-pill" data-wslide="2">03 · Автопилот</button>
+                <button type="button" class="wrapped-pill" data-wslide="3">04 · Winter −20%</button>
+              </div>
+              <a class="ds-btn ds-btn--sm ds-btn--primary" href="./app.html">Открыть в NODERA OS →</a>
             </div>
           </div>
         </div>
@@ -543,6 +567,6 @@
       </div>
     </footer>
 
-    <script type="module" src="./js/app.js?v=3"></script>
+    <script type="module" src="./js/app.js?v=4"></script>
   </body>
 </html>

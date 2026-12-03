@@ -76,14 +76,22 @@ export function initAuroraEngine() {
   let dpr = 1;
   let rafId = null;
 
-  const flakes = Array.from({ length: 24 }, (_, i) => ({
+  const flakes = Array.from({ length: 34 }, (_, i) => ({
     x: Math.random(),
     y: Math.random(),
-    r: 0.9 + (i % 3) * 0.65,
-    speedY: 0.00028 + (i % 4) * 0.00012,
-    drift: (Math.random() - 0.5) * 0.00018,
-    alpha: 0.14 + (i % 5) * 0.06,
-    tint: i % 6 === 0 ? "250, 204, 21" : i % 3 === 0 ? "56, 189, 248" : "245, 245, 240"
+    r: i % 5 === 0 ? 3.2 + (i % 3) * 1.4 : 1.1 + (i % 3) * 0.7,
+    bokeh: i % 5 === 0,
+    speedY: i % 5 === 0 ? 0.00018 : 0.00026 + (i % 4) * 0.00012,
+    drift: (Math.random() - 0.5) * 0.0002,
+    alpha: i % 5 === 0 ? 0.22 : 0.24 + (i % 4) * 0.09,
+    tint:
+      i % 6 === 0
+        ? "250, 204, 21" // Warm champagne gold
+        : i % 3 === 0
+          ? "56, 189, 248" // Ice cyan
+          : i % 4 === 0
+            ? "0, 229, 163" // Aurora emerald
+            : "245, 245, 240" // Snow white
   }));
 
   const resize = () => {
@@ -104,24 +112,36 @@ export function initAuroraEngine() {
       ctx.clearRect(0, 0, width, height);
       return;
     }
-    // Cap at ~30fps for ultra-low battery/GPU impact
     if (ts - lastFrame >= 32) {
       lastFrame = ts;
       ctx.clearRect(0, 0, width, height);
       for (const f of flakes) {
         f.y += f.speedY;
-        f.x += f.drift + Math.sin(ts * 0.0006 + f.y * 8) * 0.00008;
-        if (f.y > 1.02) {
-          f.y = -0.02;
+        f.x += f.drift + Math.sin(ts * 0.0007 + f.y * 9) * 0.0001;
+        if (f.y > 1.03) {
+          f.y = -0.03;
           f.x = Math.random();
         }
-        if (f.x > 1.02) f.x = -0.02;
-        if (f.x < -0.02) f.x = 1.02;
+        if (f.x > 1.03) f.x = -0.03;
+        if (f.x < -0.03) f.x = 1.03;
 
-        ctx.beginPath();
-        ctx.arc(f.x * width, f.y * height, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${f.tint}, ${f.alpha})`;
-        ctx.fill();
+        const px = f.x * width;
+        const py = f.y * height;
+
+        if (f.bokeh) {
+          const g = ctx.createRadialGradient(px, py, 0, px, py, f.r * 3.2);
+          g.addColorStop(0, `rgba(${f.tint}, ${f.alpha})`);
+          g.addColorStop(1, `rgba(${f.tint}, 0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(px, py, f.r * 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(${f.tint}, ${f.alpha})`;
+          ctx.fill();
+        }
       }
     }
     rafId = requestAnimationFrame(draw);

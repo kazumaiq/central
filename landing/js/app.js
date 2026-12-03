@@ -791,8 +791,88 @@ function initNewYearPromo() {
   window.setInterval(update, 30000);
 }
 
+function initWrappedDeck() {
+  const deck = document.getElementById("wrapped-deck");
+  const body = document.getElementById("wrapped-body");
+  if (!deck || !body) return;
+
+  const slides = [
+    {
+      kicker: "NODERA WRAPPED 2026 · МОМЕНТАЛЬНЫЙ АУДИТ",
+      big: "15 секунд",
+      desc: "Вместо часов ручного разбора: NODERA читает последние посты канала и выдаёт честный отчёт с точками роста.",
+      statTitle: "Что находит аудит",
+      statItems: ["Сильные темы и просадки охватов", "Плотность текста и CTA", "Готовый пример сильного поста"]
+    },
+    {
+      kicker: "ТОЧЕЧНЫЙ РЕДАКТОР · PATCH NOT REWRITE",
+      big: "+34% ER",
+      desc: "Меняйте только заголовок, цитату или концовку — ссылки, факты и ваш живой голос остаются нетронутыми.",
+      statTitle: "Режимы редактуры",
+      statItems: ["Усилить первый абзац", "Упаковать факты в <blockquote>", "Откат к любой версии в 1 клик"]
+    },
+    {
+      kicker: "АВТОПИЛОТ И КОНТУРЫ",
+      big: "0 срывов",
+      desc: "Тестовый и основной каналы строго разделены. Черновики готовятся по расписанию и выходят только после вашего «Ок».",
+      statTitle: "Защита от ошибок",
+      statItems: ["Разделение Test / Production", "Проверка прав бота до отправки", "Память фактов проекта на D1"]
+    },
+    {
+      kicker: "❄️ WINTER EDITION · 7 ДНЕЙ",
+      big: "799 ₽",
+      desc: "Новогоднее окно −20% (вместо 999 ₽) за 90 дней полного доступа ко всем модулям NODERA OS без скрытых автосписаний.",
+      statTitle: "Успейте до 10 декабря",
+      statItems: ["3 дня бесплатного пилота на старте", "Экономия 200 ₽ на квартал", "Активация через @kazumaiq"]
+    }
+  ];
+
+  let idx = 0;
+  let timer = null;
+
+  const render = (nextIdx) => {
+    idx = (nextIdx + slides.length) % slides.length;
+    const s = slides[idx];
+    deck.setAttribute("data-slide", String(idx));
+    body.innerHTML = `
+      <div>
+        <p class="wrapped-kicker">${s.kicker}</p>
+        <h2 class="wrapped-big">${s.big}</h2>
+        <p class="wrapped-desc">${s.desc}</p>
+      </div>
+      <div class="wrapped-card-art">
+        <span class="ds-badge ds-badge--accent">${s.statTitle}</span>
+        ${s.statItems.map((it) => `<div style="font-size:14px;color:var(--text-primary);display:flex;gap:8px"><span style="color:var(--aurora-green)">✦</span><span>${it}</span></div>`).join("")}
+      </div>
+    `;
+    deck.querySelectorAll(".wrapped-progress__bar").forEach((bar, i) => {
+      bar.classList.toggle("is-done", i < idx);
+      bar.classList.toggle("is-active", i === idx);
+    });
+    deck.querySelectorAll(".wrapped-pill").forEach((pill, i) => {
+      pill.classList.toggle("is-active", i === idx);
+    });
+  };
+
+  const restartTimer = () => {
+    window.clearInterval(timer);
+    timer = window.setInterval(() => render(idx + 1), 6500);
+  };
+
+  deck.querySelectorAll("[data-wslide]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      render(Number(btn.dataset.wslide));
+      restartTimer();
+    });
+  });
+
+  render(0);
+  restartTimer();
+}
+
 function bootstrap() {
   initAuroraEngine();
+  initWrappedDeck();
   const winterBtn = document.getElementById("landing-winter-toggle");
   if (winterBtn) {
     winterBtn.setAttribute("data-active", String(getWinterEnabled()));
