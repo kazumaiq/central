@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru" data-accent="emerald" data-winter="on">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NODERA OS — Workspace</title>
+    <meta name="theme-color" content="#08090B" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles/tokens.css?v=3" />
+    <link rel="stylesheet" href="./styles/base.css?v=3" />
+    <link rel="stylesheet" href="./styles/aurora.css?v=3" />
+    <link rel="stylesheet" href="./styles/ds.css?v=3" />
+    <link rel="stylesheet" href="./styles/app.css?v=3" />
+  </head>
+  <body>
+    <!-- Aurora Visual Engine + Winter Edition -->
+    <div class="aurora-layer" aria-hidden="true">
+      <div class="aurora-wave aurora-wave--1"></div>
+      <div class="aurora-wave aurora-wave--2"></div>
+      <div class="aurora-wave aurora-wave--3"></div>
+      <div class="aurora-ring"></div>
+    </div>
+    <canvas class="winter-canvas" id="winter-canvas" aria-hidden="true"></canvas>
+
+    <div class="app-shell" id="app-shell">
+      <!-- Top Bar -->
+      <header class="app-topbar">
+        <div class="app-topbar__left">
+          <a class="app-brand" href="./index.html" aria-label="На главную NODERA">
+            <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect width="64" height="64" rx="16" fill="#0D1210" />
+              <path d="M18 46V18H25.5L39.5 36.2V18H46V46H38.8L24.5 27.4V46H18Z" fill="#00E5A3" />
+              <circle cx="46" cy="18" r="3.5" fill="#F5F5F0" />
+            </svg>
+            <span>NODERA</span>
+          </a>
+          <div class="ds-popover-wrap">
+            <button type="button" class="ws-pill" id="ws-switcher-btn" aria-haspopup="true" aria-expanded="false">
+              <span class="ws-pill__dot"></span>
+              <span id="topbar-ws-name">Основное пространство</span>
+              <span style="color: var(--text-muted)">▾</span>
+            </button>
+            <div class="ds-popover" id="ws-switcher-popover" role="menu"></div>
+          </div>
+        </div>
+
+        <div class="app-topbar__right">
+          <button
+            type="button"
+            class="ds-icon-btn"
+            id="winter-toggle-btn"
+            data-tooltip="Winter Edition"
+            aria-label="Переключить зимнюю тему"
+          >
+            ❄️
+          </button>
+
+          <div class="ds-popover-wrap">
+            <button type="button" class="ds-icon-btn" id="notif-btn" data-tooltip="Уведомления" aria-label="Уведомления">
+              🔔
+              <span class="notif-dot" id="notif-dot"></span>
+            </button>
+            <div class="ds-popover" id="notif-popover"></div>
+          </div>
+
+          <button type="button" class="ds-icon-btn" id="topbar-settings-btn" data-tooltip="Настройки" aria-label="Настройки">
+            ⚙️
+          </button>
+
+          <button type="button" class="app-avatar" id="topbar-avatar" data-tooltip="Профиль" aria-label="Профиль">
+            KZ
+          </button>
+        </div>
+      </header>
+
+      <div class="app-body">
+        <!-- Minimalist Collapsible Sidebar -->
+        <aside class="app-sidebar" aria-label="Разделы NODERA">
+          <nav class="side-nav" id="side-nav">
+            <button type="button" class="side-link is-active" data-route="overview">
+              <span class="side-link__icon">✦</span>
+              <span class="side-link__label">Overview</span>
+            </button>
+            <button type="button" class="side-link" data-route="channels">
+              <span class="side-link__icon">📡</span>
+              <span class="side-link__label">Channels</span>
+            </button>
+            <button type="button" class="side-link" data-route="studio">
+              <span class="side-link__icon">✍️</span>
+              <span class="side-link__label">Content Studio</span>
+            </button>
+            <button type="button" class="side-link" data-route="analytics">
+              <span class="side-link__icon">📈</span>
+              <span class="side-link__label">Analytics</span>
+            </button>
+            <button type="button" class="side-link" data-route="automation">
+              <span class="side-link__icon">⚡</span>
+              <span class="side-link__label">Automation</span>
+            </button>
+            <button type="button" class="side-link" data-route="workspace">
+              <span class="side-link__icon">❖</span>
+              <span class="side-link__label">Workspace</span>
+            </button>
+          </nav>
+
+          <div style="display: grid; gap: 10px">
+            <button type="button" class="side-link" id="sidebar-collapse-btn">
+              <span class="side-link__icon">⇆</span>
+              <span class="side-footer-label">Свернуть</span>
+            </button>
+            <a class="side-link" href="https://t.me/cxrner_central_bot" target="_blank" rel="noopener noreferrer" style="text-decoration: none">
+              <span class="side-link__icon">🤖</span>
+              <span class="side-footer-label">Открыть бота</span>
+            </a>
+          </div>
+        </aside>
+
+        <!-- Dynamic Workspace Content -->
+        <main class="app-main" id="app-main"></main>
+      </div>
+
+      <!-- Mobile Bottom Navigation -->
+      <nav class="mobile-nav" aria-label="Мобильная навигация">
+        <button type="button" class="mob-tab is-active" data-route="overview"><span>✦</span><span>Обзор</span></button>
+        <button type="button" class="mob-tab" data-route="channels"><span>📡</span><span>Каналы</span></button>
+        <button type="button" class="mob-tab" data-route="studio"><span>✍️</span><span>Студия</span></button>
+        <button type="button" class="mob-tab" data-route="analytics"><span>📈</span><span>Аналитика</span></button>
+        <button type="button" class="mob-tab" id="mob-more-btn"><span>❖</span><span>Ещё</span></button>
+      </nav>
+    </div>
+
+    <!-- Modal & Toast -->
+    <div class="ds-modal-backdrop" id="ds-modal-backdrop" aria-hidden="true">
+      <div class="ds-modal" id="ds-modal" role="dialog" aria-modal="true"></div>
+    </div>
+    <div class="ds-toast" id="ds-toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./js/nodera-app.js?v=3"></script>
+  </body>
+</html>

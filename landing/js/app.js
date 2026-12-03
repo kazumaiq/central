@@ -1,4 +1,5 @@
 import { NODERA_CONFIG } from "./config.js";
+import { getWinterEnabled, initAuroraEngine, setWinterEnabled } from "./aurora-engine.js";
 import {
   CORE_MODULES,
   FEATURE_SCENES,
@@ -791,6 +792,17 @@ function initNewYearPromo() {
 }
 
 function bootstrap() {
+  initAuroraEngine();
+  const winterBtn = document.getElementById("landing-winter-toggle");
+  if (winterBtn) {
+    winterBtn.setAttribute("data-active", String(getWinterEnabled()));
+    winterBtn.addEventListener("click", () => {
+      const next = !getWinterEnabled();
+      setWinterEnabled(next);
+      winterBtn.setAttribute("data-active", String(next));
+      showToast(next ? "❄️ Winter Edition включена" : "Winter Edition отключена");
+    });
+  }
   initNewYearPromo();
   hydrateLinks();
   initScrollProgress();

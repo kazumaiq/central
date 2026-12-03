@@ -33,12 +33,19 @@
 
     <link rel="stylesheet" href="./styles/tokens.css?v=3" />
     <link rel="stylesheet" href="./styles/base.css?v=3" />
+    <link rel="stylesheet" href="./styles/aurora.css?v=3" />
+    <link rel="stylesheet" href="./styles/ds.css?v=3" />
     <link rel="stylesheet" href="./styles/sections.css?v=3" />
   </head>
   <body>
+    <div class="aurora-layer" aria-hidden="true">
+      <div class="aurora-wave aurora-wave--1"></div>
+      <div class="aurora-wave aurora-wave--2"></div>
+      <div class="aurora-wave aurora-wave--3"></div>
+      <div class="aurora-ring"></div>
+    </div>
+    <canvas class="winter-canvas" id="winter-canvas" aria-hidden="true"></canvas>
     <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
-    <div class="ambient-orb ambient-orb--1" aria-hidden="true"></div>
-    <div class="ambient-orb ambient-orb--2" aria-hidden="true"></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <a class="sr-only" href="#main">Перейти к содержимому</a>
@@ -49,8 +56,8 @@
         <a class="brand" href="#top" aria-label="NODERA — на главную">
           <svg class="brand__mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
             <rect width="64" height="64" rx="16" fill="#0D1210" />
-            <path d="M18 46V18H25.5L39.5 36.2V18H46V46H38.8L24.5 27.4V46H18Z" fill="#00D6B0" />
-            <circle cx="46" cy="18" r="3.5" fill="#F4F7F5" />
+            <path d="M18 46V18H25.5L39.5 36.2V18H46V46H38.8L24.5 27.4V46H18Z" fill="#00E5A3" />
+            <circle cx="46" cy="18" r="3.5" fill="#F5F5F0" />
           </svg>
           <span>NODERA</span>
         </a>
@@ -66,6 +73,16 @@
         </nav>
 
         <div class="header-actions">
+          <button
+            type="button"
+            class="ds-icon-btn"
+            id="landing-winter-toggle"
+            data-tooltip="Winter Edition"
+            aria-label="Переключить зимнюю тему"
+          >
+            ❄️
+          </button>
+          <a class="btn btn--secondary btn--sm header-cta" href="./app.html">NODERA OS →</a>
           <a
             class="btn btn--primary btn--sm header-cta"
             href="https://t.me/cxrner_central_bot?start=nodera_web"
@@ -94,6 +111,7 @@
 
     <!-- Mobile Navigation Drawer -->
     <div class="mobile-drawer" id="mobile-drawer" aria-hidden="true">
+      <a class="mobile-link" href="./app.html">Открыть NODERA OS →</a>
       <a class="mobile-link" href="#audit-sim">AI-аудит</a>
       <a class="mobile-link" href="#architecture">Система</a>
       <a class="mobile-link" href="#features">Возможности</a>
@@ -145,15 +163,20 @@
             <div class="hero-actions">
               <a
                 class="btn btn--primary"
+                href="./app.html"
+                data-magnetic
+              >
+                Открыть NODERA OS →
+              </a>
+              <a
+                class="btn btn--secondary"
                 href="https://t.me/cxrner_central_bot?start=nodera_web"
                 data-cta
-                data-magnetic
                 data-cta-location="hero"
-                data-cta-label="Попробовать бесплатно"
+                data-cta-label="Запустить в Telegram"
               >
-                Попробовать бесплатно
+                Запустить в Telegram
               </a>
-              <a class="btn btn--secondary" href="#audit-sim">Проверить свой канал</a>
             </div>
             <p class="hero-micro">3 дня бесплатно · Мгновенный AI-аудит канала на старте · Без карты</p>
           </div>
